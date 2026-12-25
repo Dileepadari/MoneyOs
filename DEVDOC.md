@@ -227,6 +227,7 @@ Base URL: `${VITE_SUPABASE_URL}/functions/v1/moneyos`. Every route except signup
 | POST | `/recurring_rules/:id/post` | Mark the current cycle paid and advance |
 | GET | `/credit-cards/statements` | Per-card cycle summary, needs `tz_offset` |
 | POST | `/process-due` | Catch-up pass, needs `tz_offset` |
+| GET | `/upcoming` | Everything due in the next `days` (31), what was paid today, the balance and the next payday. LifeOS reads it for its Today screen, needs `tz_offset` |
 | GET | `/reports/summary` | Totals, category split, trend, net worth, budgets |
 | POST | `/upload` | Receipt image, filename in `x-file-name`, max 10MB |
 

@@ -490,7 +490,9 @@ async function handleData(req: Request, user: AuthedUser): Promise<Response> {
 
   if (operation === "update") {
     if (!id) return json({ error: "Missing id" }, 400);
-    const data = await pg(`/${table}${qs({ [idColumn]: `eq.${id}`, user_id: `eq.${user.sub}` })}`, { method: "PATCH", single: true, body: JSON.stringify(payload) });
+    // Nothing else bumps this, and /upcoming reads it to know what was paid today.
+    const change = table === "bills" ? { ...payload, updated_at: new Date().toISOString() } : payload;
+    const data = await pg(`/${table}${qs({ [idColumn]: `eq.${id}`, user_id: `eq.${user.sub}` })}`, { method: "PATCH", single: true, body: JSON.stringify(change) });
     return json({ data });
   }
 
@@ -1020,6 +1022,82 @@ async function handleCreditCardStatements(req: Request, user: AuthedUser): Promi
   return json({ data: await loadStatementCycles(user, tz) });
 }
 
+interface Due {
+  key: string; kind: "bill" | "loan" | "recurring" | "credit_card";
+  id: string; loan_id?: string; label: string; amount: number; due_date: string;
+  /** MoneyOS will settle it by itself, so nobody has to do anything. */
+  autopay: boolean;
+}
+
+/**
+ * What is about to leave the person's accounts, and what is there to pay it with.
+ *
+ * LifeOS reads this for its Today screen. The rules match lib/upcoming.ts in the
+ * frontend: one instalment per loan, and only the closed part of a card. Income
+ * rules are left out of the dues and reported as the next payday instead.
+ *
+ * @module dues
+ */
+async function handleUpcoming(req: Request, user: AuthedUser): Promise<Response> {
+  const params = new URL(req.url).searchParams;
+  const tz = tzOffsetOf(params);
+  const today = localDate(new Date(), tz);
+  const days = Math.min(62, Math.max(1, Math.trunc(Number(params.get("days"))) || 31));
+  const until = advanceDate(today, "daily", days);
+  const mine = { user_id: `eq.${user.sub}` };
+
+  const [profile, accounts, bills, loans, payments, rules, cycles, paidBills, paidLoans] = await Promise.all([
+    pg(`/users${qs({ id: `eq.${user.sub}`, select: "default_currency" })}`),
+    pg(`/accounts${qs({ ...mine, is_archived: "eq.false", type: "neq.credit", select: "current_balance" })}`),
+    pg(`/bills${qs({ ...mine, is_paid: "eq.false", due_date: `lte.${until}`, select: "id,name,amount,due_date" })}`),
+    pg(`/loans${qs({ ...mine, status: "eq.active", select: "id,name" })}`),
+    pg(`/loan_payments${qs({ ...mine, status: "neq.paid", due_date: `lte.${until}`, select: "id,loan_id,installment_number,principal_component,interest_component,due_date", order: "due_date.asc" })}`),
+    pg(`/recurring_rules${qs({ ...mine, is_active: "eq.true", next_run_date: `lte.${until}`, select: "id,name,type,amount,next_run_date,auto_post", order: "next_run_date.asc" })}`),
+    loadStatementCycles(user, tz),
+    pg(`/bills${qs({ ...mine, is_paid: "eq.true", updated_at: `gte.${instantFromLocal(today, tz, "start")}`, select: "id,name,amount,due_date" })}`),
+    pg(`/loan_payments${qs({ ...mine, status: "eq.paid", paid_date: `eq.${today}`, select: "id,loan_id,installment_number,principal_component,interest_component,due_date" })}`),
+  ]) as [
+    { default_currency: string }[], { current_balance: string }[],
+    BillRow[], { id: string; name: string }[], InstalmentRow[],
+    { id: string; name: string; type: string; amount: string; next_run_date: string; auto_post: boolean }[],
+    StatementCycle[], BillRow[], InstalmentRow[],
+  ];
+
+  const loanName = new Map(loans.map((l) => [l.id, l.name]));
+  const fromBill = (b: BillRow): Due =>
+    ({ key: `bill-${b.id}`, kind: "bill", id: b.id, label: b.name, amount: Number(b.amount), due_date: b.due_date, autopay: false });
+  const fromInstalment = (p: InstalmentRow): Due => ({
+    key: `loan-${p.id}`, kind: "loan", id: p.id, loan_id: p.loan_id,
+    label: `${loanName.get(p.loan_id) ?? "Loan"} EMI ${p.installment_number}`,
+    amount: round2(Number(p.principal_component) + Number(p.interest_component)), due_date: p.due_date, autopay: false,
+  });
+
+  const seen = new Set<string>();
+  const dues: Due[] = [
+    ...bills.map(fromBill),
+    ...payments.filter((p) => !seen.has(p.loan_id) && seen.add(p.loan_id)).map(fromInstalment),
+    ...rules.filter((r) => r.type !== "income").map((r): Due => (
+      { key: `rule-${r.id}`, kind: "recurring", id: r.id, label: r.name, amount: Number(r.amount), due_date: r.next_run_date, autopay: r.auto_post })),
+    ...cycles.filter((c) => c.amount_due > 0 && c.due_date && c.due_date <= until).map((c): Due => (
+      { key: `card-${c.account_id}`, kind: "credit_card", id: c.account_id, label: `${c.name} bill`, amount: c.amount_due, due_date: c.due_date!, autopay: c.autopay_enabled })),
+  ].sort((a, b) => a.due_date.localeCompare(b.due_date));
+
+  const payday = rules.find((r) => r.type === "income" && r.next_run_date > today);
+  return json({
+    currency: profile[0]?.default_currency ?? "INR",
+    balance: round2(accounts.reduce((sum, a) => sum + Number(a.current_balance), 0)),
+    dues,
+    paid_today: [...paidBills.map(fromBill), ...paidLoans.map(fromInstalment)],
+    payday: payday ? { label: payday.name, amount: Number(payday.amount), date: payday.next_run_date } : null,
+  });
+}
+
+interface BillRow { id: string; name: string; amount: string; due_date: string }
+interface InstalmentRow {
+  id: string; loan_id: string; installment_number: number;
+  principal_component: string; interest_component: string; due_date: string;
+}
+
 /**
  * Catch-up pass, called once per app load because the host has no scheduler.
  *
@@ -1258,6 +1336,8 @@ export async function moneyosRouter(req: Request, path: string): Promise<Respons
     if (req.method === "POST" && recurringPostMatch) return await handlePostRecurringRule(req, recurringPostMatch[1], user);
 
     if (req.method === "GET" && path === "/credit-cards/statements") return await handleCreditCardStatements(req, user);
+
+    if (req.method === "GET" && path === "/upcoming") return await handleUpcoming(req, user);
 
     if (req.method === "POST" && path === "/process-due") return await handleProcessDue(req, user);
 
