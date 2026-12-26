@@ -39,9 +39,9 @@ Technical reference for the MoneyOS codebase: architecture, auth, data model, AP
 | Styling | Tailwind CSS | 4.3 | v4 has no JS config; tokens live in `src/index.css` |
 | Components | Radix UI primitives via shadcn/ui | - | Vendored into `src/components/ui`, regenerable |
 | Server state | TanStack Query | 5.101 | 30s `staleTime`, one retry |
-| Routing | react-router-dom | 6.30 | |
+| Routing | react-router-dom | 7.18 | |
 | Charts | Recharts | 2.15 | |
-| Forms | react-hook-form + zod | 7.83 / 3.25 | |
+| Forms | react-hook-form | 7.83 | |
 | Toasts | sonner | 1.7 | |
 | Icons | lucide-react | 0.462 | |
 | Backend runtime | Deno (Supabase edge runtime) | - | Self-hosted, see Deployment |
