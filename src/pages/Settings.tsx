@@ -25,6 +25,7 @@ import { preventAccidentalDialogClose } from '@/lib/utils';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { SettingsSkeleton } from '@/components/skeletons/pages';
+import { MessagesCard } from '@/components/money/MessagesCard';
 import { AiKeySettings } from '@completeos/ui';
 import { session, GATEWAY_URL } from '@/lib/session';
 
@@ -42,7 +43,7 @@ export default function Settings() {
       <div className="mo-wrap mo-page">
         {categoriesLoading || paymentMethodsLoading ? <SettingsSkeleton /> : (
           <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-2">
-            <div className="mo-stack"><ProfileCard /><AppearanceCard /><DataExportCard /></div>
+            <div className="mo-stack"><ProfileCard /><AppearanceCard /><MessagesCard /><DataExportCard /></div>
             <div className="mo-stack"><CategoriesCard /><PaymentMethodsCard /><AiKeysCard /></div>
           </div>
         )}

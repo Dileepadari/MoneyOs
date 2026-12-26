@@ -469,15 +469,15 @@ export const reports = {
  *  person who attached it. A transaction stores the key, not a link. */
 export const receipts = {
   attach: async (file: File): Promise<string> => {
-    const res = await receiptCall('', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+    const res = await gatewayCall('/receipts', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
     return (await res.json()).key as string;
   },
-  open: async (key: string): Promise<Blob> => (await receiptCall(`/${key.split('/').pop()}`)).blob(),
+  open: async (key: string): Promise<Blob> => (await gatewayCall(`/receipts/${key.split('/').pop()}`)).blob(),
 };
 
-async function receiptCall(path: string, init: RequestInit = {}): Promise<Response> {
+async function gatewayCall(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await session.getAccessToken();
-  const res = await fetch(`${GATEWAY_URL}/apps/moneyos/receipts${path}`, {
+  const res = await fetch(`${GATEWAY_URL}/apps/moneyos${path}`, {
     ...init,
     credentials: 'include',
     headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -489,3 +489,64 @@ async function receiptCall(path: string, init: RequestInit = {}): Promise<Respon
   }
   return res;
 }
+
+// --- Payments read from messages ----------------------------------------
+
+/** A payment a bank, card or wallet message told of, waiting for a yes. */
+export interface CapturedPayment {
+  id: string;
+  kind: 'expense' | 'income' | 'refund' | 'card_payment' | 'cash' | 'topup';
+  amount: number;
+  currency: string;
+  party: string | null;
+  /** What the message said, with balances and long numbers cut out. */
+  body: string | null;
+  happened_at: string;
+  seen_in: string[];
+  from_key: string | null;
+  to_key: string | null;
+  /** Two messages, money out of one account and into another, shown as one move. */
+  paired: boolean;
+  /** An entry already made from the first half, which should have been a transfer. */
+  fix: string | null;
+  /** A typed entry that looks like the same payment. */
+  maybe: { id: string; description: string; occurred_at: string } | null;
+  /** The account and the shop were both confirmed before. */
+  ready: boolean;
+  suggest: { type: TransactionType; account_id: string | null; transfer_to_account_id: string | null; category_id: string | null; description: string };
+}
+export interface UnreadMessage { id: string; body: string | null; happened_at: string; seen_in: string[] }
+export interface CaptureSource { id: string; name: string; kind: 'phone' | 'email'; last_seen_at: string | null }
+
+const gatewayJson = async (path: string, method = 'GET', body?: unknown) =>
+  (await gatewayCall(path, { method, ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })).json();
+
+export const captured = {
+  list: (): Promise<{ waiting: CapturedPayment[]; unread: UnreadMessage[] }> => gatewayJson('/capture'),
+  ignore: (id: string): Promise<void> => gatewayJson(`/capture/${id}/ignore`, 'POST'),
+  split: (id: string): Promise<void> => gatewayJson(`/capture/${id}/split`, 'POST'),
+  /** Ties it to an entry that is already there. */
+  sameAs: (id: string, transactionId: string): Promise<void> => gatewayJson(`/capture/${id}/added`, 'POST', { transaction_id: transactionId }),
+  /**
+   * Turns it into an entry. It is taken first, so a second tap or a second
+   * device cannot add the same payment twice.
+   */
+  add: async (p: CapturedPayment, entry: CreateTransactionInput): Promise<void> => {
+    await gatewayJson(`/capture/${p.id}/claim`, 'POST');
+    let id: string;
+    try {
+      id = (p.fix ? await transactions.update(p.fix, entry) : await transactions.create(entry)).id;
+    } catch (err) {
+      await gatewayJson(`/capture/${p.id}/release`, 'POST').catch(() => undefined);
+      throw err;
+    }
+    // The entry exists now. Losing this call would only leave the payment waiting, so it gets a second try.
+    await captured.sameAs(p.id, id).catch(() => captured.sameAs(p.id, id));
+  },
+  sources: async (): Promise<CaptureSource[]> => (await gatewayJson('/capture/sources')).sources,
+  addSource: (name: string, kind: CaptureSource['kind']): Promise<{ source: CaptureSource; token: string }> => gatewayJson('/capture/sources', 'POST', { name, kind }),
+  removeSource: (id: string): Promise<void> => gatewayJson(`/capture/sources/${id}`, 'DELETE'),
+};
+
+/** Where a phone or a mailbox sends what the bank said. */
+export const CAPTURE_URL = `${GATEWAY_URL}/apps/moneyos/capture/in`;

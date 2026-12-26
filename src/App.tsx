@@ -9,6 +9,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import Auth from '@/pages/Auth';
 import Dashboard from '@/pages/Dashboard';
 import TransactionsPage from '@/pages/Transactions';
+import Slips from '@/pages/Slips';
 import Accounts from '@/pages/Accounts';
 import Budgets from '@/pages/Budgets';
 import Goals from '@/pages/Goals';
@@ -42,6 +43,7 @@ function AppRoutes() {
       >
         <Route path="/" element={<Dashboard />} />
         <Route path="/transactions" element={<TransactionsPage />} />
+        <Route path="/slips" element={<Slips />} />
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/budgets" element={<Budgets />} />
         <Route path="/goals" element={<Goals />} />

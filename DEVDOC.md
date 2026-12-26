@@ -121,9 +121,29 @@ sequenceDiagram
 
 Balances are maintained by the edge function rather than a database trigger. Balance arithmetic, group-expense derivation and card settlement logic then live in one auditable place instead of being split between application code and triggers.
 
+### Payments read from messages
+
+```mermaid
+flowchart LR
+  PHONE["phone: bank SMS and app notifications"] --> IN
+  MAIL["Gmail script: bank email"] --> IN["gateway<br/>POST /apps/moneyos/capture/in"]
+  IN --> READ["read-message.ts<br/>what happened"] --> MATCH["match.ts<br/>is it news?"] --> CAP[("moneyos.captured")]
+  CAP --> PAGE["/slips, To check"]
+  PAGE -- "Add" --> R["moneyosRouter<br/>POST /transactions"]
+```
+
+The gateway only keeps drafts (`services/gateway/apps/moneyos/capture.ts`). The entry is made by the browser through the usual route, so balances still change in one place. The page takes the draft first (`claim`), makes the entry, then ties the two together (`added`). A second tap gets a 409. A draft left half way can be taken again after two minutes.
+
+- `read-message.ts` is plain rules, no AI, so no message leaves the server. One-time passwords are dropped before anything else is read. To teach it a new bank, add the exact words to `read-message_test.ts` first.
+- `match.ts` finds the same payment told twice (same reference, or same sum and shop within ten minutes) and the two halves of a move between own accounts.
+- Messages for one person are handled one at a time in memory. That relies on the gateway being a single process.
+- `/capture/in` takes a `mo_cap_` key that can do nothing else. Only its SHA-256 is stored. It always gives the same answer, takes 8 KB at most and 1000 messages a day. JSON is `{from, text, at}`; plain text is the sender on the first line and the message after it.
+- What is kept of a message has balances, long numbers and links cut out. It is deleted when the payment is added or left out, and after 30 days if it could not be read.
+- `capture_accounts` remembers that `hdfc:1234` is this account, `capture_shops` what a shop is called and its category. Both are written from the entry as it was confirmed.
+
 ## Data model
 
-Thirteen tables in the `moneyos` schema, plus nine enums.
+Thirteen tables in the `moneyos` schema, plus nine enums. Four more hold payments read from messages, see [Payments read from messages](#payments-read-from-messages).
 
 ```mermaid
 erDiagram

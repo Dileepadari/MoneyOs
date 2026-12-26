@@ -1,8 +1,8 @@
 import type { DuePayment } from '@/lib/upcoming';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  accounts, categories, paymentMethods, transactions, loans, budgets, goals, bills, recurringRules, reports, processDue, creditCards,
-  type CreateTransactionInput, type CreateLoanInput, type Account, type Category, type PaymentMethod, type Budget, type Goal, type Bill, type RecurringRule,
+  accounts, categories, paymentMethods, transactions, loans, budgets, goals, bills, recurringRules, reports, processDue, creditCards, captured,
+  type CreateTransactionInput, type CreateLoanInput, type Account, type Category, type PaymentMethod, type Budget, type Goal, type Bill, type RecurringRule, type CapturedPayment, type CaptureSource,
 } from '@/lib/api';
 
 /**
@@ -399,4 +399,41 @@ export function useProcessDue() {
 
 export function useReportsSummary(range: 'day' | 'week' | 'month' | 'year' | 'custom', start?: string, end?: string) {
   return useQuery({ queryKey: ['reports', range, start, end], queryFn: () => reports.summary(range, start, end) });
+}
+
+/** Payments read from messages. Looked at when the app is opened or come back to, never on a timer. */
+export function useCaptured() {
+  return useQuery({ queryKey: ['captured'], queryFn: captured.list });
+}
+
+/** Everything that can be done with one of them. */
+export function useCapturedActions() {
+  const qc = useQueryClient();
+  const invalidate = useMoneyMutationInvalidation();
+  const again = () => qc.invalidateQueries({ queryKey: ['captured'] });
+  const add = useMutation({
+    mutationFn: ({ payment, entry }: { payment: CapturedPayment; entry: CreateTransactionInput }) => captured.add(payment, entry),
+    onSettled: () => { invalidate(); return again(); },
+  });
+  const sameAs = useMutation({ mutationFn: ({ id, entry }: { id: string; entry: string }) => captured.sameAs(id, entry), onSettled: again });
+  const ignore = useMutation({ mutationFn: captured.ignore, onSettled: again });
+  const split = useMutation({ mutationFn: captured.split, onSettled: again });
+  return { add, sameAs, ignore, split };
+}
+
+export function useCaptureSources() {
+  return useQuery({ queryKey: ['capture-sources'], queryFn: captured.sources });
+}
+
+export function useAddCaptureSource() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, kind }: { name: string; kind: CaptureSource['kind'] }) => captured.addSource(name, kind),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['capture-sources'] }),
+  });
+}
+
+export function useRemoveCaptureSource() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: captured.removeSource, onSuccess: () => qc.invalidateQueries({ queryKey: ['capture-sources'] }) });
 }

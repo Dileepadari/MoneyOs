@@ -11,8 +11,8 @@ import { notifyManager, useQueryClient, type Query } from '@tanstack/react-query
 import { Button } from '@/components/ui/button';
 import { Empty } from '@/components/money/parts';
 
-// These two fill in one part of a page, so a failure there does not hide the rest.
-const EXTRAS = ['credit-card-statements', 'loan-schedule'];
+// Each of these fills in one part of a page, so a failure there does not hide the rest.
+const EXTRAS = ['credit-card-statements', 'loan-schedule', 'captured', 'capture-sources'];
 
 const failed = (q: Query) =>
   q.isActive() && q.state.status === 'error' && q.state.data === undefined && !EXTRAS.includes(String(q.queryKey[0]));

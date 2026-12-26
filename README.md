@@ -159,6 +159,7 @@ Each image is its own device viewport, not a crop of the desktop layout. The pag
 - Expenses, income and transfers between your own accounts
 - Categories, payment methods, free-text tags and notes
 - Receipt images attached to a transaction
+- Payments read from bank SMS, app notifications and bank email, waiting for one tap
 - Group expenses: record your share while keeping the full bill and headcount
 
 **Accounts**
@@ -195,6 +196,19 @@ The green **+** button is on every screen. Pick **Expense**, **Income** or **Tra
 Amount and account are the only required fields. Everything else is there when you want it: payment method, tags, notes, a date and time other than now, and a receipt image.
 
 The dialog will not close on a stray backdrop click or Escape press. Forms worth losing are not lost.
+
+### Letting your bank fill it in
+
+In **Settings**, under **Bank messages**, add a phone or a mailbox. Each gets its own key, shown once, with the steps to set it up. From then on, what the bank says shows up under **To check**, with a count at the top of every page.
+
+Nothing changes a balance until you press **Add**. The first time, you may have to pick the account or the category. After that MoneyOS remembers both, and **Add the ones you know** takes them all in one tap.
+
+- The same payment told by SMS, an app and an email is one payment.
+- Money moved between your own banks, a card bill and a wallet top-up are transfers, not spending. If two payments only looked like one move, the split button takes them apart.
+- If you already typed an entry for the same sum that day, it says so and offers to keep them as one.
+- One-time passwords, failed payments, bills and offers are dropped and never stored.
+
+The phone needs an Android automation app that can send a notification to a web address, such as MacroDroid. The mailbox runs a small script inside your own Google account, and it also fills in the last three months.
 
 ### Splitting a bill with friends
 

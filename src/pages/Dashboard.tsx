@@ -7,7 +7,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  useAccounts, useBills, useBudgets, useCategories, useCreditCardStatements, useGoals, useLoans, usePendingLoanPayments,
+  useAccounts, useBills, useBudgets, useCaptured, useCategories, useCreditCardStatements, useGoals, useLoans, usePendingLoanPayments,
   useRecurringRules, useReportsSummary, useTransactions,
 } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
@@ -39,6 +39,7 @@ export default function Dashboard() {
   const { data: bills = [] } = useBills();
   const { data: rules = [] } = useRecurringRules();
   const { data: cardStatements = [] } = useCreditCardStatements();
+  const slips = useCaptured().data?.waiting.length ?? 0;
   const [editing, setEditing] = useState<Transaction | undefined>(undefined);
 
   // Cards are left out: their balance is negative when owed, so counting them
@@ -89,6 +90,13 @@ export default function Dashboard() {
         <div><dt>Out this month</dt><dd className="mo-late">{month[1]}</dd></div>
         <div><dt>Net worth</dt><dd>{month[2]}</dd></div>
       </dl></div>
+
+      {slips > 0 && (
+        <div className="mo-wrap mo-waiting">
+          <p>{slips} {slips === 1 ? 'payment' : 'payments'} read from your messages.</p>
+          <Button asChild><Link to="/slips">Check {slips === 1 ? 'it' : 'them'}</Link></Button>
+        </div>
+      )}
 
       {dues.length > 0 && (
         <section id="dues" className="mo-section mo-dues scroll-mt-16" aria-labelledby="dues-title">

@@ -8,7 +8,7 @@
  */
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { LogOut, Menu, Moon, Plus, Settings as SettingsIcon, Sun, X } from 'lucide-react';
+import { Inbox, LogOut, Menu, Moon, Plus, Settings as SettingsIcon, Sun, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { AppSwitcher, Assistant } from '@completeos/ui';
@@ -17,7 +17,7 @@ import { IconButton } from '@/components/money/parts';
 import { LoadGuard } from '@/components/LoadGuard';
 import { TransactionDialog } from '@/components/transactions/TransactionDialog';
 import { NotificationsBell } from '@/components/layout/NotificationsBell';
-import { useProcessDue } from '@/hooks/useMoneyData';
+import { useCaptured, useProcessDue } from '@/hooks/useMoneyData';
 import logoMark from '@/assets/logo-mark.png';
 import logoLongWhite from '@/assets/logo-long-white.png';
 
@@ -38,6 +38,7 @@ export function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const processDue = useProcessDue();
+  const slips = useCaptured().data?.waiting.length ?? 0;
 
   // Stands in for a cron job. Fire and forget: a failure must not block render.
   useEffect(() => {
@@ -59,6 +60,11 @@ export function AppShell() {
           <Link to="/" className="mo-brand"><img src={logoMark} alt="ADK Dev" />MoneyOS</Link>
           <nav className="mo-links" aria-label="Pages">{links}</nav>
           <IconButton icon={Plus} tone="solid" label="Add an entry" onClick={() => setAdding(true)} />
+          {slips > 0 && (
+            <Link to="/slips" className="mo-icon" aria-label={`${slips} ${slips === 1 ? 'payment' : 'payments'} to check`} title="Payments to check">
+              <Inbox aria-hidden="true" /><span className="mo-count">{slips > 99 ? '99+' : slips}</span>
+            </Link>
+          )}
           <NotificationsBell />
           <AppSwitcher current="moneyos" hasApp={(app) => session.hasApp(app)} align="end" />
           <Link to="/settings" className="mo-icon mo-wide" aria-label="Settings" title="Settings"><SettingsIcon aria-hidden="true" /></Link>
