@@ -1278,28 +1278,6 @@ async function handleReportsSummary(req: Request, user: AuthedUser): Promise<Res
   });
 }
 
-// --- Upload (receipts, written to the shared public-cdn volume) ------------
-
-const SAFE_FILENAME = /^[a-zA-Z0-9._-]+$/;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-
-async function handleUpload(req: Request, user: AuthedUser): Promise<Response> {
-  const fileName = req.headers.get("x-file-name");
-  if (!fileName || !SAFE_FILENAME.test(fileName)) {
-    return json({ error: "Missing or invalid x-file-name header" }, 400);
-  }
-  const buffer = await req.arrayBuffer();
-  if (buffer.byteLength === 0) return json({ error: "Empty file body" }, 400);
-  if (buffer.byteLength > MAX_FILE_BYTES) return json({ error: "File exceeds 10MB limit" }, 413);
-
-  const safeName = `${user.sub}-${fileName}`;
-  const targetDir = `/home/deno/public-cdn/images/moneyos`;
-  await Deno.mkdir(targetDir, { recursive: true });
-  await Deno.writeFile(`${targetDir}/${safeName}`, new Uint8Array(buffer));
-
-  return json({ url: `https://mystorage.dileepadari.dev/images/moneyos/${safeName}` });
-}
-
 // --- Router ------------------------------------------------------------
 // `path` is already stripped of the leading "/moneyos" by the caller.
 
@@ -1343,7 +1321,6 @@ export async function moneyosRouter(req: Request, path: string): Promise<Respons
 
     if (req.method === "GET" && path === "/reports/summary") return await handleReportsSummary(req, user);
 
-    if (req.method === "POST" && path === "/upload") return await handleUpload(req, user);
 
     return json({ error: "Route or method not found" }, 404);
   } catch (err) {

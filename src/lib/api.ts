@@ -8,7 +8,7 @@
  * @module api
  */
 
-import { session } from './session';
+import { GATEWAY_URL, session } from './session';
 
 const FUNCTIONS_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/moneyos`;
 
@@ -459,26 +459,29 @@ export const reports = {
   },
 };
 
-// --- Upload (receipts) ------------------------------------------------
+// --- Receipts ---------------------------------------------------------
 
-export const upload = {
-  receipt: async (file: File): Promise<string> => {
-    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const fileName = `${crypto.randomUUID()}-${safeName}`;
-    const buffer = await file.arrayBuffer();
-    const token = await session.getAccessToken();
-    const res = await fetch(`${FUNCTIONS_BASE}/upload`, {
-      method: 'POST',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        'x-file-name': fileName,
-        'Content-Type': 'application/octet-stream',
-      },
-      body: buffer,
-    });
-    if (res.status === 401) { clearToken(); throw new Error('Your session has expired. Please log in again.'); }
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(body.error || `Upload failed (${res.status})`);
-    return body.url as string;
+/** Receipts are private: the gateway keeps them and only sends one back to the
+ *  person who attached it. A transaction stores the key, not a link. */
+export const receipts = {
+  attach: async (file: File): Promise<string> => {
+    const res = await receiptCall('', { method: 'POST', headers: { 'Content-Type': file.type }, body: file });
+    return (await res.json()).key as string;
   },
+  open: async (key: string): Promise<Blob> => (await receiptCall(`/${key.split('/').pop()}`)).blob(),
 };
+
+async function receiptCall(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = await session.getAccessToken();
+  const res = await fetch(`${GATEWAY_URL}/apps/moneyos/receipts${path}`, {
+    ...init,
+    credentials: 'include',
+    headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+  });
+  if (res.status === 401) throw new Error('Your session has expired. Please log in again.');
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.message || body.error || `Request failed (${res.status})`);
+  }
+  return res;
+}

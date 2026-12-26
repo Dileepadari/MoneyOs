@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAccounts, useCategories, usePaymentMethods, useCreateTransaction, useUpdateTransaction } from '@/hooks/useMoneyData';
 import { toDatetimeLocalValue } from '@/lib/format';
-import { upload, type Transaction, type TransactionType } from '@/lib/api';
+import { receipts, type Transaction, type TransactionType } from '@/lib/api';
 import { preventAccidentalDialogClose } from '@/lib/utils';
 import { toast } from 'sonner';
 import { Paperclip, Loader2 } from 'lucide-react';
@@ -95,13 +95,25 @@ export function TransactionDialog({ open, onOpenChange, transaction, defaultAcco
     if (!file) return;
     setUploading(true);
     try {
-      const url = await upload.receipt(file);
-      setAttachmentUrl(url);
+      setAttachmentUrl(await receipts.attach(file));
       toast.success('Receipt attached');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const viewReceipt = async () => {
+    // The tab has to open during the click. After the wait, browsers block it.
+    const tab = window.open('', '_blank');
+    try {
+      const src = URL.createObjectURL(await receipts.open(attachmentUrl!));
+      if (tab) tab.location.href = src;
+      setTimeout(() => URL.revokeObjectURL(src), 60_000);
+    } catch (err) {
+      tab?.close();
+      toast.error(err instanceof Error ? err.message : 'Could not open the receipt');
     }
   };
 
@@ -236,11 +248,14 @@ export function TransactionDialog({ open, onOpenChange, transaction, defaultAcco
 
           <div className="col-span-2">
             <Label className="mb-1 block">Receipt</Label>
-            <label className="flex cursor-pointer items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground hover:bg-muted">
+            <div className="flex gap-2">
+            <label className="flex flex-1 cursor-pointer items-center gap-2 rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground hover:bg-muted">
               {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
-              {attachmentUrl ? 'Receipt attached - tap to replace' : 'Attach a photo'}
-              <input type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+              {attachmentUrl ? 'Receipt attached - tap to replace' : 'Attach a photo or PDF'}
+              <input type="file" accept="image/*,application/pdf" className="hidden" onChange={handleFileChange} />
             </label>
+            {attachmentUrl && <Button type="button" variant="outline" onClick={viewReceipt}>View</Button>}
+            </div>
           </div>
 
           {type === 'expense' && (

@@ -74,15 +74,16 @@ flowchart LR
     ROUTER["moneyosRouter<br/>supabase/functions/moneyos/index.ts"]
     REST["PostgREST<br/>http://rest:3000"]
     PG[("PostgreSQL<br/>schema: moneyos")]
-    CDN["public-cdn volume<br/>/home/deno/public-cdn/images/moneyos"]
+    GW["ecosystem gateway<br/>/apps/moneyos/receipts"]
+    FILES["private files<br/>private/moneyos/&lt;user id&gt;"]
     ENTRY -- "path starts /moneyos/" --> ROUTER
     ROUTER -- "service_role, Accept-Profile: moneyos" --> REST
     REST --> PG
-    ROUTER -- "receipt writes" --> CDN
+    GW -- "receipts" --> FILES
   end
 
   API -- "HTTPS /functions/v1/moneyos/*" --> ENTRY
-  CDN -. "served at mystorage.dileepadari.dev" .-> UI
+  API -- "receipts, HTTPS /apps/moneyos/receipts" --> GW
 ```
 
 What each box owns:
@@ -229,7 +230,6 @@ Base URL: `${VITE_SUPABASE_URL}/functions/v1/moneyos`. Every route except signup
 | POST | `/process-due` | Catch-up pass, needs `tz_offset` |
 | GET | `/upcoming` | Everything due in the next `days` (31), what was paid today, the balance and the next payday. LifeOS reads it for its Today screen, needs `tz_offset` |
 | GET | `/reports/summary` | Totals, category split, trend, net worth, budgets |
-| POST | `/upload` | Receipt image, filename in `x-file-name`, max 10MB |
 
 Errors are `{ "error": "message" }` with the status. A `PostgrestError` propagates its own status; anything else is a 500.
 
@@ -560,7 +560,7 @@ The shared file also carries other apps' handlers (design-andhra-pradesh's `/upl
 
 To deploy a backend change: copy the updated router into the shared entrypoint on the VM, keeping the other apps' branches intact, then restart the edge-runtime container. Confirm `POST /functions/v1/moneyos/auth/login` still returns 400 for an empty body before considering it done.
 
-Receipts are written straight to the shared `public-cdn` volume at `/home/deno/public-cdn/images/moneyos` and served from `https://mystorage.dileepadari.dev/images/moneyos/`.
+Receipts are private and go through the ecosystem gateway (`services/gateway/apps/moneyos.ts`), not this function. `transactions.attachment_url` holds a key, not a link, and only the person who attached a receipt can open it.
 
 ### Migrations
 
