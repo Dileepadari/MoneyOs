@@ -127,7 +127,7 @@ export default function Dashboard() {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="font-medium tabular-nums">{formatMoney(d.amount, currency)}</p>
-                    <p className={`text-xs ${d.overdue ? 'text-destructive' : 'text-muted-foreground'}`}>{formatRelativeDay(d.dueDate)}</p>
+                    <p className={`text-xs ${d.overdue ? 'text-destructive' : 'text-muted-foreground'}`}>{d.missed > 1 ? `${d.missed} missed` : formatRelativeDay(d.dueDate)}</p>
                   </div>
                 </Link>
               );
@@ -152,11 +152,11 @@ export default function Dashboard() {
               onClick={() => setEditingTx(t)}
               className="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm hover:bg-muted"
             >
-              <div className="min-w-0">
+              <div className="min-w-0 pr-3">
                 <p className="truncate font-medium">{t.description || (t.type === 'transfer' ? 'Transfer' : 'Untitled')}</p>
                 <p className="text-xs text-muted-foreground">{formatRelativeDay(t.occurred_at)}</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
                 {t.is_group_expense && <Badge variant="secondary">Group</Badge>}
                 <span className={`tabular-nums font-medium ${t.type === 'income' ? 'text-success' : t.type === 'expense' ? 'text-destructive' : ''}`}>
                   {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}{formatMoney(t.amount, currency)}

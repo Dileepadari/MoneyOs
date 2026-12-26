@@ -197,7 +197,7 @@ Holds `user` and `loading`. On mount it reads the token, discards it if `decodeT
 
 ### `src/lib/upcoming.ts`
 
-Builds one list from four sources: unpaid loan instalments (soonest per loan), unpaid bills, active recurring rules, and card statements with an amount due. The dashboard windows it to 15 days; the notifications bell windows it to 2 and drops auto-posting rules, since those need no action. Both read from here so the two can never disagree.
+Builds one list from four sources: unpaid loan instalments, unpaid bills, active recurring rules, and card statements with an amount due. Missed payments of one loan or subscription share a line with the full amount owed, and the next payment to come has its own. `nextCycle` and `openCycles` must agree with `advanceDate` and `openCycles` in the function, which does the same sums for LifeOS. The dashboard windows it to 15 days; the notifications bell windows it to 2 and drops auto-posting rules, since those need no action. Both read from here so the two can never disagree.
 
 ### `supabase/functions/moneyos/index.ts`
 
@@ -224,11 +224,11 @@ Base URL: `${VITE_SUPABASE_URL}/functions/v1/moneyos`. Every route except signup
 | POST | `/loans` | Create and generate the amortisation schedule |
 | PATCH | `/loans/:id` | Update, regenerating the unpaid tail if the numbers changed |
 | GET | `/loans/:id/schedule` | Full instalment list |
-| POST | `/loans/:id/payments/:paymentId/pay` | Post the payment transaction, close the loan if it was the last |
-| POST | `/recurring_rules/:id/post` | Mark the current cycle paid and advance |
+| POST | `/loans/:id/payments/:paymentId/pay` | Post the payment transaction, close the loan if it was the last. `on_due_date` records it on the day it was due, for catching up |
+| POST | `/recurring_rules/:id/post` | Mark the current cycle paid and advance. `on_due_date` records it on the day it was due, for catching up |
 | GET | `/credit-cards/statements` | Per-card cycle summary, needs `tz_offset` |
 | POST | `/process-due` | Catch-up pass, needs `tz_offset` |
-| GET | `/upcoming` | Everything due in the next `days` (31), what was paid today, the balance and the next payday. LifeOS reads it for its Today screen, needs `tz_offset` |
+| GET | `/upcoming` | Everything due in the next `days` (31), with missed payments added together and counted in `missed`, what was paid today, the balance and the next payday. LifeOS reads it for its Today screen, needs `tz_offset` |
 | GET | `/reports/summary` | Totals, category split, trend, net worth, budgets |
 
 Errors are `{ "error": "message" }` with the status. A `PostgrestError` propagates its own status; anything else is a 500.
@@ -507,6 +507,7 @@ npm run dev               # http://localhost:5173
 | `npm run build` | Production build to `dist/` |
 | `npm run preview` | Serve the built output |
 | `npm run lint` | ESLint |
+| `npm run test` | The dues tests |
 | `npx tsc --noEmit` | Typecheck |
 | `npm run seed:demo` | Fill the demo account |
 
@@ -514,7 +515,7 @@ Pointing at the shared host is the fastest path and is what the demo account is 
 
 ## Testing
 
-There is no automated test suite. This is a deliberate gap, not an oversight, and it is the first thing on the enhancements list below.
+`npm run test` covers one thing so far: how dues and missed payments are worked out in `src/lib/upcoming.ts`. The rest has no tests, and that is the first thing on the enhancements list below.
 
 What CI does instead: lint, typecheck, a production build, and a parse check on the edge function. That catches syntax and type regressions but nothing behavioural.
 
@@ -595,7 +596,7 @@ Frontend: redeploy the previous Vercel deployment. Backend: keep a copy of the p
 
 ### Constraints
 
-- **No tests.** The largest gap. See [Testing](#testing).
+- **Hardly any tests.** The largest gap. See [Testing](#testing).
 - **Catch-up runs on app load, not on a schedule.** Nothing posts while the app is closed. Open it after a month away and everything settles at once, correctly dated but all recorded then. A real cron on the host would fix this.
 - **One shared edge-runtime entrypoint.** Backend deploys are a manual splice into a file shared with other apps, which is error-prone and cannot be automated from this repository as it stands.
 - **`statement_day` and `due_day` are limited to 1-28.** Avoids month-length edge cases, but cannot represent a card that bills on the 30th.

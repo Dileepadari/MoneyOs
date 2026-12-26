@@ -106,7 +106,9 @@ export function AppShell() {
           </div>
         </aside>
 
-        <div className="flex min-h-screen flex-1 flex-col">
+        {/* min-w-0 lets this column be narrower than its widest row. Without it one long
+            description makes the whole page wider than a phone. */}
+        <div className="flex min-h-screen min-w-0 flex-1 flex-col">
           {/* Mobile top bar */}
           <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:hidden">
             <Link to="/" className="flex items-center gap-2">

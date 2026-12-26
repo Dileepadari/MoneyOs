@@ -346,9 +346,10 @@ export const recurringRules = {
    * @param period The cycle the caller believes it is settling. The server
    *   returns 409 if the rule already moved past it, so a double click cannot
    *   post two cycles.
+   * @param onDueDate Records the payment on the day it was due instead of today.
    */
-  post: (id: string, period?: string): Promise<{ data: RecurringRule; transaction: Transaction }> =>
-    jsonCall(`/recurring_rules/${id}/post`, 'POST', { period }),
+  post: (id: string, period?: string, onDueDate = false): Promise<{ data: RecurringRule; transaction: Transaction }> =>
+    jsonCall(`/recurring_rules/${id}/post?tz_offset=${tzOffsetMinutes()}`, 'POST', { period, on_due_date: onDueDate }),
 };
 
 export const creditCards = {
@@ -439,8 +440,8 @@ export const loans = {
   update: (id: string, payload: Partial<CreateLoanInput>): Promise<{ data: Loan; schedule?: LoanPayment[] }> => jsonCall(`/loans/${id}`, 'PATCH', payload),
   remove: (id: string) => dataDelete('loans', id),
   schedule: (loanId: string): Promise<LoanPayment[]> => call(`/loans/${loanId}/schedule`).then((r) => r.data),
-  payInstallment: (loanId: string, paymentId: string): Promise<{ data: LoanPayment; transaction: Transaction }> =>
-    jsonCall(`/loans/${loanId}/payments/${paymentId}/pay`, 'POST'),
+  payInstallment: (loanId: string, paymentId: string, onDueDate = false): Promise<{ data: LoanPayment; transaction: Transaction }> =>
+    jsonCall(`/loans/${loanId}/payments/${paymentId}/pay?tz_offset=${tzOffsetMinutes()}`, 'POST', { on_due_date: onDueDate }),
   /** Every unpaid instalment across all loans, in one query rather than one per loan. */
   pendingPayments: () => dataSelect<LoanPayment>('loan_payments', { filters: { status: 'neq.paid' }, order: 'due_date.asc' }),
 };

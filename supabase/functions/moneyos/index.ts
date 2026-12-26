@@ -766,20 +766,22 @@ async function handlePayLoanInstallment(req: Request, loanId: string, paymentId:
   const loan = Array.isArray(loanRows) ? loanRows[0] : null;
   if (!loan) return json({ error: "Loan not found" }, 404);
 
+  const { on_due_date } = await req.json().catch(() => ({}));
+  const paidAt = on_due_date ? instantFromLocal(payment.due_date, tzOffsetOf(new URL(req.url).searchParams), "start") : new Date().toISOString();
   const amount = Number(payment.principal_component) + Number(payment.interest_component);
   const tx = await pg(`/transactions`, {
     method: "POST", single: true,
     body: JSON.stringify({
       user_id: user.sub, account_id: loan.account_id, category_id: loan.category_id, type: "expense",
       amount, description: `${loan.name} - EMI ${payment.installment_number}/${loan.tenure_months}`,
-      occurred_at: new Date().toISOString(),
+      occurred_at: paidAt,
     }),
   });
   await applyBalanceEffect(tx as TxRow, 1);
 
   const updatedPayment = await pg(`/loan_payments${qs({ id: `eq.${paymentId}` })}`, {
     method: "PATCH", single: true,
-    body: JSON.stringify({ status: "paid", paid_date: new Date().toISOString().slice(0, 10), transaction_id: tx.id }),
+    body: JSON.stringify({ status: "paid", paid_date: on_due_date ? payment.due_date : new Date().toISOString().slice(0, 10), transaction_id: tx.id }),
   });
 
   const remaining = await pg(`/loan_payments${qs({ loan_id: `eq.${loanId}`, status: "neq.paid", select: "id", limit: "1" })}`);
@@ -793,12 +795,26 @@ async function handlePayLoanInstallment(req: Request, loanId: string, paymentId:
 // --- Recurring rules: post a cycle + auto-process due ones ------------------
 
 function advanceDate(dateStr: string, frequency: string, intervalCount: number): string {
-  const d = new Date(`${dateStr}T00:00:00Z`);
-  if (frequency === "daily") d.setUTCDate(d.getUTCDate() + intervalCount);
-  else if (frequency === "weekly") d.setUTCDate(d.getUTCDate() + 7 * intervalCount);
-  else if (frequency === "yearly") d.setUTCFullYear(d.getUTCFullYear() + intervalCount);
-  else d.setUTCMonth(d.getUTCMonth() + intervalCount); // monthly (default)
-  return d.toISOString().slice(0, 10);
+  if (frequency === "daily") return shiftDays(dateStr, intervalCount);
+  if (frequency === "weekly") return shiftDays(dateStr, 7 * intervalCount);
+  // Clamped to the length of the month: rolling 31 January forward by a plain
+  // month lands on 3 March, which skips February's payment altogether.
+  return shiftMonths(dateStr, (frequency === "yearly" ? 12 : 1) * intervalCount);
+}
+
+/** A daily rule nobody has opened for a year is enough; past that, stop counting. */
+const MAX_MISSED = 400;
+
+/** The cycles of a rule that have gone by unpaid, and the next one still to come. */
+function openCycles(rule: Pick<RecurringRuleRow, "frequency" | "interval_count" | "next_run_date" | "end_date">, today: string): { missed: string[]; next: string | null } {
+  const missed: string[] = [];
+  const ended = (date: string) => Boolean(rule.end_date && date > rule.end_date);
+  let date = rule.next_run_date;
+  while (date < today && !ended(date) && missed.length < MAX_MISSED) {
+    missed.push(date);
+    date = advanceDate(date, rule.frequency, Math.max(1, rule.interval_count));
+  }
+  return { missed, next: date >= today && !ended(date) ? date : null };
 }
 
 interface RecurringRuleRow {
@@ -849,7 +865,7 @@ async function postRecurringCycle(rule: RecurringRuleRow, user: AuthedUser, occu
  * @module recurring
  */
 async function handlePostRecurringRule(req: Request, ruleId: string, user: AuthedUser): Promise<Response> {
-  const { period } = await req.json().catch(() => ({}));
+  const { period, on_due_date } = await req.json().catch(() => ({}));
 
   const rows = await pg(`/recurring_rules${qs({ id: `eq.${ruleId}`, user_id: `eq.${user.sub}` })}`);
   const rule = Array.isArray(rows) ? (rows[0] as RecurringRuleRow) : null;
@@ -865,7 +881,9 @@ async function handlePostRecurringRule(req: Request, ruleId: string, user: Authe
   }
 
   const cycleDate = rule.next_run_date;
-  const tx = await postRecurringCycle(rule, user, new Date().toISOString(), cycleDate);
+  // Catching up on a missed month belongs in that month's reports, not today's.
+  const occurredAt = on_due_date ? instantFromLocal(cycleDate, tzOffsetOf(new URL(req.url).searchParams), "start") : new Date().toISOString();
+  const tx = await postRecurringCycle(rule, user, occurredAt, cycleDate);
   const nextRunDate = advanceDate(cycleDate, rule.frequency, rule.interval_count);
   const updatedRule = await pg(`/recurring_rules${qs({ id: `eq.${ruleId}` })}`, {
     method: "PATCH", single: true,
@@ -1024,7 +1042,13 @@ async function handleCreditCardStatements(req: Request, user: AuthedUser): Promi
 
 interface Due {
   key: string; kind: "bill" | "loan" | "recurring" | "credit_card";
-  id: string; loan_id?: string; label: string; amount: number; due_date: string;
+  id: string; loan_id?: string; label: string;
+  /** Everything owed on this line. For missed payments that is all of them. */
+  amount: number;
+  /** The oldest date on the line. */
+  due_date: string;
+  /** How many payments have gone by unpaid. 0 when it is not late. */
+  missed: number;
   /** MoneyOS will settle it by itself, so nobody has to do anything. */
   autopay: boolean;
 }
@@ -1033,8 +1057,9 @@ interface Due {
  * What is about to leave the person's accounts, and what is there to pay it with.
  *
  * LifeOS reads this for its Today screen. The rules match lib/upcoming.ts in the
- * frontend: one instalment per loan, and only the closed part of a card. Income
- * rules are left out of the dues and reported as the next payday instead.
+ * frontend: missed payments of a loan or subscription share one line with the full
+ * amount, the next one has a line of its own, and only the closed part of a card
+ * counts. Income rules are left out of the dues and reported as the next payday.
  *
  * @module dues
  */
@@ -1052,34 +1077,53 @@ async function handleUpcoming(req: Request, user: AuthedUser): Promise<Response>
     pg(`/bills${qs({ ...mine, is_paid: "eq.false", due_date: `lte.${until}`, select: "id,name,amount,due_date" })}`),
     pg(`/loans${qs({ ...mine, status: "eq.active", select: "id,name" })}`),
     pg(`/loan_payments${qs({ ...mine, status: "neq.paid", due_date: `lte.${until}`, select: "id,loan_id,installment_number,principal_component,interest_component,due_date", order: "due_date.asc" })}`),
-    pg(`/recurring_rules${qs({ ...mine, is_active: "eq.true", next_run_date: `lte.${until}`, select: "id,name,type,amount,next_run_date,auto_post", order: "next_run_date.asc" })}`),
+    pg(`/recurring_rules${qs({ ...mine, is_active: "eq.true", next_run_date: `lte.${until}`, select: "id,name,type,amount,next_run_date,auto_post,frequency,interval_count,end_date", order: "next_run_date.asc" })}`),
     loadStatementCycles(user, tz),
     pg(`/bills${qs({ ...mine, is_paid: "eq.true", updated_at: `gte.${instantFromLocal(today, tz, "start")}`, select: "id,name,amount,due_date" })}`),
     pg(`/loan_payments${qs({ ...mine, status: "eq.paid", paid_date: `eq.${today}`, select: "id,loan_id,installment_number,principal_component,interest_component,due_date" })}`),
   ]) as [
     { default_currency: string }[], { current_balance: string }[],
     BillRow[], { id: string; name: string }[], InstalmentRow[],
-    { id: string; name: string; type: string; amount: string; next_run_date: string; auto_post: boolean }[],
+    (RecurringRuleRow & { auto_post: boolean })[],
     StatementCycle[], BillRow[], InstalmentRow[],
   ];
 
   const loanName = new Map(loans.map((l) => [l.id, l.name]));
   const fromBill = (b: BillRow): Due =>
-    ({ key: `bill-${b.id}`, kind: "bill", id: b.id, label: b.name, amount: Number(b.amount), due_date: b.due_date, autopay: false });
-  const fromInstalment = (p: InstalmentRow): Due => ({
-    key: `loan-${p.id}`, kind: "loan", id: p.id, loan_id: p.loan_id,
-    label: `${loanName.get(p.loan_id) ?? "Loan"} EMI ${p.installment_number}`,
-    amount: round2(Number(p.principal_component) + Number(p.interest_component)), due_date: p.due_date, autopay: false,
+    ({ key: `bill-${b.id}`, kind: "bill", id: b.id, label: b.name, amount: Number(b.amount), due_date: b.due_date, missed: b.due_date < today ? 1 : 0, autopay: false });
+  /** One line for these instalments of one loan, oldest first. */
+  const fromInstalments = (ps: InstalmentRow[]): Due => {
+    const first = ps[0], last = ps[ps.length - 1];
+    const name = loanName.get(first.loan_id) ?? "Loan";
+    const numbers = ps.length > 1 ? `${first.installment_number} to ${last.installment_number}` : first.installment_number;
+    return {
+      key: `loan-${first.id}`, kind: "loan", id: first.id, loan_id: first.loan_id,
+      label: `${/\bemi$/i.test(name) ? name : `${name} EMI`} ${numbers}`,
+      amount: round2(ps.reduce((sum, p) => sum + Number(p.principal_component) + Number(p.interest_component), 0)),
+      due_date: first.due_date, missed: ps.filter((p) => p.due_date < today).length, autopay: false,
+    };
+  };
+  const loanLines = loans.flatMap((l) => {
+    const open = payments.filter((p) => p.loan_id === l.id);
+    const late = open.filter((p) => p.due_date < today);
+    const next = open.find((p) => p.due_date >= today);
+    return [...(late.length ? [fromInstalments(late)] : []), ...(next ? [fromInstalments([next])] : [])];
+  });
+  const ruleLines = rules.filter((r) => r.type !== "income").flatMap((r) => {
+    const { missed, next } = openCycles(r, today);
+    const line = (due_date: string, count: number): Due => ({
+      key: `rule-${r.id}`, kind: "recurring", id: r.id, label: r.name, amount: round2(Number(r.amount) * Math.max(1, count)),
+      due_date, missed: count, autopay: r.auto_post,
+    });
+    return [...(missed.length ? [line(missed[0], missed.length)] : []), ...(next && next <= until ? [line(next, 0)] : [])];
   });
 
-  const seen = new Set<string>();
   const dues: Due[] = [
     ...bills.map(fromBill),
-    ...payments.filter((p) => !seen.has(p.loan_id) && seen.add(p.loan_id)).map(fromInstalment),
-    ...rules.filter((r) => r.type !== "income").map((r): Due => (
-      { key: `rule-${r.id}`, kind: "recurring", id: r.id, label: r.name, amount: Number(r.amount), due_date: r.next_run_date, autopay: r.auto_post })),
+    ...loanLines,
+    ...ruleLines,
     ...cycles.filter((c) => c.amount_due > 0 && c.due_date && c.due_date <= until).map((c): Due => (
-      { key: `card-${c.account_id}`, kind: "credit_card", id: c.account_id, label: `${c.name} bill`, amount: c.amount_due, due_date: c.due_date!, autopay: c.autopay_enabled })),
+      { key: `card-${c.account_id}`, kind: "credit_card", id: c.account_id, label: `${c.name} bill`, amount: c.amount_due, due_date: c.due_date!, missed: c.due_date! < today ? 1 : 0, autopay: c.autopay_enabled })),
   ].sort((a, b) => a.due_date.localeCompare(b.due_date));
 
   const payday = rules.find((r) => r.type === "income" && r.next_run_date > today);
@@ -1087,7 +1131,7 @@ async function handleUpcoming(req: Request, user: AuthedUser): Promise<Response>
     currency: profile[0]?.default_currency ?? "INR",
     balance: round2(accounts.reduce((sum, a) => sum + Number(a.current_balance), 0)),
     dues,
-    paid_today: [...paidBills.map(fromBill), ...paidLoans.map(fromInstalment)],
+    paid_today: [...paidBills.map(fromBill), ...paidLoans.map((p) => fromInstalments([p]))],
     payday: payday ? { label: payday.name, amount: Number(payday.amount), date: payday.next_run_date } : null,
   });
 }

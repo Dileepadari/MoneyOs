@@ -39,7 +39,7 @@ export function NotificationsBell() {
     return items
       .filter((i) => daysUntil(i.dueDate) <= REMINDER_LOOKAHEAD_DAYS)
       .map((i) => i.kind === 'credit_card'
-        ? { ...i, label: autopayByCard[i.key.replace('card-', '')] ? `${i.label} - autopay not yet resolved` : i.label }
+        ? { ...i, label: autopayByCard[i.key.replace('card-', '').split('@')[0]] ? `${i.label} - autopay not yet resolved` : i.label }
         : i);
   }, [bills, loans, pendingPayments, rules, cardStatements]);
 
@@ -88,7 +88,7 @@ export function NotificationsBell() {
                 </Link>
                 <div className="shrink-0 text-right">
                   <p className="tabular-nums font-medium">{formatMoney(r.amount, currency)}</p>
-                  <p className={`text-xs ${r.overdue ? 'text-destructive' : 'text-muted-foreground'}`}>{formatRelativeDay(r.dueDate)}</p>
+                  <p className={`text-xs ${r.overdue ? 'text-destructive' : 'text-muted-foreground'}`}>{r.missed > 1 ? `${r.missed} missed` : formatRelativeDay(r.dueDate)}</p>
                 </div>
                 <button
                   className="shrink-0 rounded-full p-1 text-muted-foreground opacity-100 hover:bg-background hover:text-foreground md:opacity-0 md:group-hover:opacity-100"

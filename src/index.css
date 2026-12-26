@@ -179,3 +179,9 @@
 .dark .logo-mono {
   filter: brightness(0) invert(1);
 }
+
+/* The dark theme's red is a button background, about 2:1 as text on this page.
+   Amounts spent and missed payments are written in it, so text gets a lighter one. */
+.dark .text-destructive {
+  color: hsl(0 84% 70%);
+}

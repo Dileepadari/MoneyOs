@@ -24,7 +24,8 @@ import {
 } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatMoney, formatDate, formatRelativeDay, formatCyclePeriod } from '@/lib/format';
-import { daysUntil } from '@/lib/upcoming';
+import { daysUntil, openCycles, periodSpan } from '@/lib/upcoming';
+import { CatchUpButton } from '@/components/CatchUpButton';
 import { Plus, Landmark, CheckCircle2, Pencil, Trash2, Repeat, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { preventAccidentalDialogClose, cn } from '@/lib/utils';
@@ -73,6 +74,7 @@ function LoansTab() {
     for (const p of pendingPayments) if (!map.has(p.loan_id)) map.set(p.loan_id, p);
     return map;
   }, [pendingPayments]);
+  const { data: accounts = [] } = useAccounts();
 
   const confirmDelete = async () => {
     if (!deleting) return;
@@ -95,6 +97,8 @@ function LoansTab() {
       <div className="space-y-4">
         {loans.map((l) => {
           const nextDue = nextDueByLoan.get(l.id);
+          const missed = pendingPayments.filter((p) => p.loan_id === l.id && daysUntil(p.due_date) < 0);
+          const owed = missed.reduce((sum, p) => sum + p.principal_component + p.interest_component, 0);
           return (
           <Card key={l.id}>
             <CardContent className="p-5">
@@ -104,7 +108,11 @@ function LoansTab() {
                   <div>
                     <p className="font-medium">{l.name}</p>
                     <p className="text-xs text-muted-foreground">{l.lender_name} · {formatMoney(l.emi_amount, currency)}/month</p>
-                    {nextDue ? (
+                    {missed.length > 1 ? (
+                      <p className="mt-0.5 text-xs text-destructive">
+                        {missed.length} missed since {formatDate(missed[0].due_date)} · <span className="font-medium">{formatMoney(owed, currency)}</span>
+                      </p>
+                    ) : nextDue ? (
                       <p className="mt-0.5 text-xs">
                         Next due <span className="font-medium">{formatRelativeDay(nextDue.due_date)}</span> · {formatMoney(nextDue.principal_component + nextDue.interest_component, currency)}
                       </p>
@@ -123,6 +131,16 @@ function LoansTab() {
                   </Button>
                 </div>
               </div>
+              {missed.length > 1 && (
+                <div className="mt-3">
+                  <CatchUpButton
+                    name={l.name} currency={currency} total={owed}
+                    payments={missed.map((p) => ({ loanId: l.id, paymentId: p.id }))}
+                    span={`EMI ${missed[0].installment_number} to ${missed[missed.length - 1].installment_number}`}
+                    account={accounts.find((a) => a.id === l.account_id)?.name}
+                  />
+                </div>
+              )}
               {expanded === l.id && <LoanSchedule loanId={l.id} currency={currency} />}
             </CardContent>
           </Card>
@@ -319,6 +337,7 @@ function RecurringTab() {
   const updateRule = useUpdateRecurringRule();
   const deleteRule = useDeleteRecurringRule();
   const postRule = usePostRecurringRule();
+  const { data: accounts = [] } = useAccounts();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringRule | undefined>(undefined);
   const [deleting, setDeleting] = useState<RecurringRule | undefined>(undefined);
@@ -377,9 +396,11 @@ function RecurringTab() {
       <CardContent className="space-y-1">
         {rules.map((r) => {
           const overdue = r.is_active && daysUntil(r.next_run_date) < 0;
+          const missed = r.is_active && !r.auto_post ? openCycles(r).missed : [];
+          const behind = missed.length > 1;
           return (
-          <div key={r.id} className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-            <div className={cn('flex min-w-0 flex-1 items-center gap-2', !r.is_active && 'text-muted-foreground line-through')}>
+          <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+            <div className={cn('flex min-w-0 flex-1 basis-40 items-center gap-2', !r.is_active && 'text-muted-foreground line-through')}>
               <Repeat className="h-3.5 w-3.5 shrink-0" />
               <div className="min-w-0">
                 <p className="truncate">{r.name} - {formatMoney(r.amount, currency)}/{r.frequency}</p>
@@ -391,20 +412,26 @@ function RecurringTab() {
             </div>
             {/* Which cycle the next payment covers - "Aug 2026", not just a
                 date - so it's obvious whether a click already registered. */}
-            <div className="w-32 shrink-0 text-right sm:w-36">
+            <div className="w-full pl-6 sm:w-44 sm:shrink-0 sm:pl-0 sm:text-right">
               {r.is_active ? (
                 <>
                   <p className="truncate text-xs text-muted-foreground">
-                    Due for <span className={cn('font-medium text-foreground', overdue && 'text-destructive')}>{formatCyclePeriod(r.frequency, r.next_run_date)}</span>
+                    Due for <span className={cn('font-medium text-foreground', overdue && 'text-destructive')}>{behind ? periodSpan(r.frequency, missed) : formatCyclePeriod(r.frequency, r.next_run_date)}</span>
                   </p>
-                  <p className={cn('truncate text-[11px] text-muted-foreground', overdue && 'text-destructive')}>{formatRelativeDay(r.next_run_date)}</p>
+                  <p className={cn('truncate text-[11px] text-muted-foreground', overdue && 'text-destructive')}>{behind ? `${missed.length} missed, ${formatMoney(r.amount * missed.length, currency)}` : formatRelativeDay(r.next_run_date)}</p>
                 </>
               ) : (
                 <p className="text-xs text-muted-foreground">Paused</p>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {r.is_active && !r.auto_post && (
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {behind ? (
+                <CatchUpButton
+                  name={r.name} currency={currency} total={r.amount * missed.length} span={periodSpan(r.frequency, missed)}
+                  payments={missed.map((period) => ({ ruleId: r.id, period }))}
+                  account={accounts.find((a) => a.id === r.account_id)?.name}
+                />
+              ) : r.is_active && !r.auto_post && (
                 <Button size="sm" variant="outline" onClick={() => markPaid(r)} disabled={!!posting}>
                   {posting === r.id ? 'Posting...' : 'Mark paid'}
                 </Button>

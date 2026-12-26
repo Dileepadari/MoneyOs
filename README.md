@@ -236,6 +236,8 @@ A **bill reminder** is a single dated amount, for something that does not repeat
 
 Both feed the dashboard's upcoming dues and the notifications bell. The bell shows only what needs you to act, so autopaying subscriptions are left out of it; the dashboard still lists them, being a full picture rather than a to-do list.
 
+If you fall behind, missed payments are added up on one line with the full amount owed, and the next one is listed apart. **Mark all paid** records each of them on the day it was due, so your reports show it in the right month.
+
 ### Budgets
 
 **Budgets > New budget.** Pick a category and a monthly limit. Progress is measured against the calendar month, and going over is shown in red with the overspend amount rather than a bar quietly stopping at 100%.

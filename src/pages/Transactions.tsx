@@ -117,10 +117,11 @@ export default function TransactionsPage() {
                 {txs.map((t) => (
                   <div key={t.id} className="group flex items-center justify-between gap-3 px-4 py-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-medium">{t.description || (t.type === 'transfer' ? 'Transfer' : 'Untitled')}</p>
+                      {/* On a phone the labels go under the description, which needs the room. */}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
+                        <p className="w-full truncate font-medium sm:w-auto">{t.description || (t.type === 'transfer' ? 'Transfer' : 'Untitled')}</p>
                         {t.is_group_expense && <Badge variant="secondary">Group</Badge>}
-                        {t.category_id && categoryName[t.category_id] && <Badge variant="outline">{categoryName[t.category_id]}</Badge>}
+                        {t.category_id && categoryName[t.category_id] && <Badge variant="outline" className="shrink-0 whitespace-nowrap">{categoryName[t.category_id]}</Badge>}
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {accountName[t.account_id]} · {formatDateTime(t.occurred_at).split(',').slice(1).join(',').trim()}

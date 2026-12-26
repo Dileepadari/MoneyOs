@@ -213,6 +213,41 @@ export function usePayLoanInstallment() {
   });
 }
 
+/** One payment that was missed: an instalment of a loan, or a cycle of a subscription. */
+export type MissedPayment = { loanId: string; paymentId: string } | { ruleId: string; period: string };
+
+/**
+ * Records missed payments one after another, oldest first, each on its due date.
+ *
+ * In order because a subscription only accepts its current cycle. Every payment is
+ * guarded on the server, so if one fails the rest are left alone and trying again
+ * picks up where it stopped.
+ */
+export function useCatchUp() {
+  const invalidate = useMoneyMutationInvalidation();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payments: MissedPayment[]) => {
+      let done = 0;
+      try {
+        for (const p of payments) {
+          if ('ruleId' in p) await recurringRules.post(p.ruleId, p.period, true);
+          else await loans.payInstallment(p.loanId, p.paymentId, true);
+          done++;
+        }
+      } catch (err) {
+        const why = err instanceof Error ? err.message : 'Something went wrong';
+        throw new Error(done ? `Recorded ${done} of ${payments.length}, then stopped: ${why}` : why);
+      }
+      return done;
+    },
+    onSettled: () => {
+      invalidate();
+      for (const key of ['recurring_rules', 'loan-schedule', 'loan-payments-pending', 'loans']) qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+}
+
 export function useBudgets() {
   return useQuery({ queryKey: ['budgets'], queryFn: budgets.list });
 }
