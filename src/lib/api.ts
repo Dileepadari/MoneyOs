@@ -12,6 +12,9 @@ import { GATEWAY_URL, session } from './session';
 
 const FUNCTIONS_BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/moneyos`;
 
+/** The session itself is over, as opposed to the server being in trouble. @public */
+export class SignedOutError extends Error {}
+
 async function call(path: string, init: RequestInit = {}) {
   const token = await session.getAccessToken();
   const res = await fetch(`${FUNCTIONS_BASE}${path}`, {
@@ -25,7 +28,7 @@ async function call(path: string, init: RequestInit = {}) {
   if (res.status === 401) {
     // The shared session handles its own refresh; a 401 here means it is truly
     // over, so let it fall through as an error the UI reports.
-    throw new Error('Your session has expired. Please log in again.');
+    throw new SignedOutError('Your session has expired. Please log in again.');
   }
 
   const body = await res.json().catch(() => ({}));
@@ -479,7 +482,7 @@ async function receiptCall(path: string, init: RequestInit = {}): Promise<Respon
     credentials: 'include',
     headers: { ...(init.headers || {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
-  if (res.status === 401) throw new Error('Your session has expired. Please log in again.');
+  if (res.status === 401) throw new SignedOutError('Your session has expired. Please log in again.');
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.message || body.error || `Request failed (${res.status})`);

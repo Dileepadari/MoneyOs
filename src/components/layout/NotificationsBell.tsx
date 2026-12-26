@@ -39,7 +39,7 @@ export function NotificationsBell() {
     return items
       .filter((i) => daysUntil(i.dueDate) <= REMINDER_LOOKAHEAD_DAYS)
       .map((i) => i.kind === 'credit_card'
-        ? { ...i, label: autopayByCard[i.key.replace('card-', '').split('@')[0]] ? `${i.label} - autopay not yet resolved` : i.label }
+        ? { ...i, label: autopayByCard[i.key.replace('card-', '').split('@')[0]] ? `${i.label}, autopay has not run yet` : i.label }
         : i);
   }, [bills, loans, pendingPayments, rules, cardStatements]);
 
@@ -52,23 +52,23 @@ export function NotificationsBell() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative">
-          <Bell className="h-4 w-4" />
+        <button type="button" className="mo-icon" title="Reminders" aria-label={reminders.length ? `Reminders, ${reminders.length} waiting` : 'Reminders'}>
+          <Bell aria-hidden="true" />
           {reminders.length > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-medium text-destructive-foreground">
+            <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1 text-sm leading-none font-bold text-destructive-foreground">
               {reminders.length}
             </span>
           )}
-        </Button>
+        </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent align="end" className="w-[min(23rem,calc(100vw-1.5rem))] p-0">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <div>
-            <p className="text-sm font-medium">Reminders</p>
+            <p className="mo-h3">Reminders</p>
             <p className="text-xs text-muted-foreground">Due now or within {REMINDER_LOOKAHEAD_DAYS} days</p>
           </div>
           {reminders.length > 0 && (
-            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => dismissAll(reminders.map((r) => r.key))}>
+            <Button variant="ghost" size="sm" className="px-3" onClick={() => dismissAll(reminders.map((r) => r.key))}>
               Clear all
             </Button>
           )}
@@ -91,9 +91,10 @@ export function NotificationsBell() {
                   <p className={`text-xs ${r.overdue ? 'text-destructive' : 'text-muted-foreground'}`}>{r.missed > 1 ? `${r.missed} missed` : formatRelativeDay(r.dueDate)}</p>
                 </div>
                 <button
-                  className="shrink-0 rounded-full p-1 text-muted-foreground opacity-100 hover:bg-background hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
+                  className="mo-icon -mr-1 !h-9 !w-9"
                   onClick={() => dismiss(r.key)}
-                  title="Dismiss"
+                  title={`Hide ${r.label}`}
+                  aria-label={`Hide ${r.label}`}
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

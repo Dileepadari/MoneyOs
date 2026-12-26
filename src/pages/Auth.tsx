@@ -9,10 +9,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { AuthFrame } from '@/components/AuthFrame';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
-import logoMark from '@/assets/logo-mark.png';
 
 export default function Auth() {
   const { user, loading, signIn, signUp } = useAuth();
@@ -42,24 +41,9 @@ export default function Auth() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center gap-2 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 p-2">
-            <img src={logoMark} alt="" className="h-full w-full object-contain logo-mono" />
-          </div>
-          <h1 className="text-2xl font-semibold">MoneyOS</h1>
-          <p className="text-sm text-muted-foreground">Your money, planned and tracked.</p>
-        </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>{mode === 'signin' ? 'Welcome back' : 'Create your account'}</CardTitle>
-            <CardDescription>
-              {mode === 'signin' ? 'Sign in to keep tracking your spending.' : 'Start tracking expenses, budgets, and goals.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+    <AuthFrame>
+        <div className="mo-tile">
+          <h1 className="mo-h2 mb-4">{mode === 'signin' ? 'Welcome back' : 'Open an account'}</h1>
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === 'signup' && (
                 <div>
@@ -86,19 +70,17 @@ export default function Auth() {
                 {mode === 'signin' ? 'Sign in' : 'Create account'}
               </Button>
             </form>
-            <p className="mt-4 text-center text-sm text-muted-foreground">
+            <p className="mt-4 text-center text-base">
               {mode === 'signin' ? "Don't have an account? " : 'Already have an account? '}
               <button
                 type="button"
-                className="font-medium text-primary hover:underline"
+                className="mo-link cursor-pointer"
                 onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
               >
                 {mode === 'signin' ? 'Sign up' : 'Sign in'}
               </button>
             </p>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
+        </div>
+    </AuthFrame>
   );
 }

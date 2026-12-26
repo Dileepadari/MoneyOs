@@ -4,27 +4,22 @@
  * @module goals
  */
 import { useEffect, useState } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useGoals, useCreateGoal, useUpdateGoal, useDeleteGoal } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatMoney, formatDate } from '@/lib/format';
-import { Plus, Trash2, Pencil, Target, PartyPopper } from 'lucide-react';
+import { Plus, Trash2, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { preventAccidentalDialogClose } from '@/lib/utils';
+import { ConfirmDelete } from '@/components/ConfirmDelete';
+import { MoneyPot } from '@/components/money/art';
+import { Empty, IconButton, PageHead } from '@/components/money/parts';
+import { monthlyToReach } from '@/lib/goals';
 import { ProgressCardGridSkeleton } from '@/components/skeletons/primitives';
 import type { Goal } from '@/lib/api';
-
-function monthsUntil(dateStr: string | null): number {
-  if (!dateStr) return 0;
-  const now = new Date();
-  const target = new Date(dateStr);
-  return Math.max(1, Math.round((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24 * 30)));
-}
 
 export default function Goals() {
   const { user } = useAuth();
@@ -34,16 +29,22 @@ export default function Goals() {
   const deleteGoal = useDeleteGoal();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Goal | undefined>(undefined);
+  const [deleting, setDeleting] = useState<Goal | undefined>(undefined);
   const [contributingTo, setContributingTo] = useState<Goal | undefined>(undefined);
   const [contribution, setContribution] = useState('');
 
   const addContribution = async () => {
     if (!contributingTo || !contribution) return;
     const newAmount = contributingTo.current_amount + Number(contribution);
-    await updateGoal.mutateAsync({
-      id: contributingTo.id,
-      payload: { current_amount: newAmount, status: newAmount >= contributingTo.target_amount ? 'completed' : 'active' },
-    });
+    try {
+      await updateGoal.mutateAsync({
+        id: contributingTo.id,
+        payload: { current_amount: newAmount, status: newAmount >= contributingTo.target_amount ? 'completed' : 'active' },
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Something went wrong');
+      return;
+    }
     if (newAmount >= contributingTo.target_amount) toast.success('Goal reached');
     else toast.success('Contribution added');
     setContributingTo(undefined);
@@ -51,64 +52,45 @@ export default function Goals() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Goals</h1>
-          <p className="text-muted-foreground">Save toward what matters.</p>
-        </div>
-        <Button onClick={() => { setEditing(undefined); setOpen(true); }}><Plus className="mr-2 h-4 w-4" />New goal</Button>
-      </div>
-
-      {isLoading ? <ProgressCardGridSkeleton count={3} className="lg:!grid-cols-3" /> : (
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <>
+      <PageHead title="Goals" actions={<IconButton icon={Plus} tone="solid" label="New goal" onClick={() => { setEditing(undefined); setOpen(true); }} />}>
+        A pot for each thing you are saving for.
+      </PageHead>
+      <div className="mo-wrap mo-page">
+      {isLoading ? <ProgressCardGridSkeleton count={3} className="lg:!grid-cols-3" /> : goals.length === 0 ? (
+        <Empty action={<Button onClick={() => { setEditing(undefined); setOpen(true); }}>Start a pot</Button>}>No goals yet. Name something you want and how much it costs.</Empty>
+      ) : (
+      <div className="mo-grid">
         {goals.map((g) => {
-          const pct = Math.min(100, Math.round((g.current_amount / g.target_amount) * 100));
-          const remaining = Math.max(0, g.target_amount - g.current_amount);
-          const months = monthsUntil(g.target_date);
-          const suggested = g.status === 'active' && g.target_date ? Math.ceil(remaining / months) : 0;
+          const perMonth = monthlyToReach(g);
+          const done = g.status === 'completed';
           return (
-            <Card key={g.id}>
-              <CardContent className="p-5">
-                <div className="mb-2 flex items-start justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      {g.status === 'completed' ? <PartyPopper className="h-4 w-4" /> : <Target className="h-4 w-4" />}
-                    </div>
-                    <div>
-                      <p className="font-medium">{g.name}</p>
-                      {g.target_date && <p className="text-xs text-muted-foreground">by {formatDate(g.target_date)}</p>}
-                    </div>
-                  </div>
-                  <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => { setEditing(g); setOpen(true); }}>
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground" onClick={() => deleteGoal.mutate(g.id)}>
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
+            <article key={g.id} className="mo-tile flex flex-col">
+              <div className="mo-tile-head">
+                <div className="min-w-0"><h2 className="mo-h3">{g.name}</h2><p>{g.target_date ? `by ${formatDate(g.target_date)}` : 'whenever it gets there'}</p></div>
+                <div className="mo-tile-acts">
+                  <IconButton icon={Pencil} label={`Edit ${g.name}`} onClick={() => { setEditing(g); setOpen(true); }} />
+                  <IconButton icon={Trash2} tone="danger" label={`Delete ${g.name}`} onClick={() => setDeleting(g)} />
                 </div>
-                <Progress value={pct} />
-                <div className="mt-2 flex items-center justify-between text-sm">
-                  <span className="font-medium">{formatMoney(g.current_amount, currency)}</span>
-                  <span className="text-muted-foreground">of {formatMoney(g.target_amount, currency)}</span>
-                </div>
-                {g.status === 'completed' ? (
-                  <p className="mt-2 flex items-center gap-1 text-xs font-medium text-success"><PartyPopper className="h-3.5 w-3.5" />Goal reached</p>
-                ) : (
-                  <>
-                    {suggested > 0 && <p className="mt-1 text-xs text-muted-foreground">~{formatMoney(suggested, currency)}/month to hit your date</p>}
-                    <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setContributingTo(g)}>Add contribution</Button>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+              </div>
+              <div className="mx-auto mb-auto w-full max-w-[230px] pt-4">
+                <MoneyPot filled={g.current_amount / g.target_amount}>
+                  <text className="mo-pot-sum" x="160" y="182" textAnchor="middle">{Math.min(100, Math.floor((g.current_amount / g.target_amount) * 100))}%</text>
+                </MoneyPot>
+              </div>
+              <p className="mt-3"><b className="mo-entry-sum font-normal">{formatMoney(g.current_amount, currency)}</b> of {formatMoney(g.target_amount, currency)}</p>
+              {done ? <p className="mo-good font-bold">You got there.</p> : (
+                <>
+                  {perMonth > 0 && <p>{formatMoney(perMonth, currency)} a month gets you there in time.</p>}
+                  <Button className="mt-3 w-full" onClick={() => setContributingTo(g)}>Put money in</Button>
+                </>
+              )}
+            </article>
           );
         })}
-        {goals.length === 0 && <p className="col-span-full text-sm text-muted-foreground">No goals yet - set one to start saving with a plan.</p>}
       </div>
       )}
+      </div>
 
       <NewGoalDialog open={open} onOpenChange={setOpen} goal={editing} />
 
@@ -122,7 +104,11 @@ export default function Goals() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+
+      <ConfirmDelete open={!!deleting} onClose={() => setDeleting(undefined)} title={`Delete "${deleting?.name}"?`} onConfirm={() => deleteGoal.mutateAsync(deleting!.id)}>
+        The goal and how much you put in it are removed. Your accounts stay as they are.
+      </ConfirmDelete>
+    </>
   );
 }
 

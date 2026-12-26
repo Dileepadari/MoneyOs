@@ -4,9 +4,7 @@
  * @module accounts
  */
 import { useEffect, useState } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -14,17 +12,15 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAccounts, useCreateAccount, useUpdateAccount, useTransferFunds, useCreditCardStatements } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatMoney, formatDayMonth, formatRelativeDay } from '@/lib/format';
-import { Plus, Wallet, Landmark, CreditCard, Smartphone, PiggyBank, ArrowLeftRight, Archive, Zap } from 'lucide-react';
+import { formatMoney, formatDayMonth, relativeDayInText } from '@/lib/format';
+import { Archive, ArrowLeftRight, Pencil, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { preventAccidentalDialogClose } from '@/lib/utils';
 import { daysUntil } from '@/lib/upcoming';
+import { Rosette } from '@/components/money/art';
+import { Empty, IconButton, PageHead } from '@/components/money/parts';
 import { CardGridSkeleton } from '@/components/skeletons/primitives';
 import type { Account, AccountType, CreditCardStatement } from '@/lib/api';
-
-const TYPE_ICONS: Record<AccountType, typeof Wallet> = {
-  cash: Wallet, bank: Landmark, card: CreditCard, upi: Smartphone, wallet: Wallet, savings: PiggyBank, credit: CreditCard,
-};
 
 const TYPE_OPTIONS: { value: AccountType; label: string }[] = [
   { value: 'cash', label: 'Cash' },
@@ -36,6 +32,8 @@ const TYPE_OPTIONS: { value: AccountType; label: string }[] = [
   { value: 'wallet', label: 'Other wallet' },
 ];
 
+const TYPE_LABEL = Object.fromEntries(TYPE_OPTIONS.map((t) => [t.value, t.label])) as Record<AccountType, string>;
+
 export default function Accounts() {
   const { data: accounts = [], isLoading } = useAccounts();
   const { data: statements = [] } = useCreditCardStatements();
@@ -45,74 +43,68 @@ export default function Accounts() {
   const [editing, setEditing] = useState<Account | undefined>(undefined);
   const [transferOpen, setTransferOpen] = useState(false);
 
+  const add = () => { setEditing(undefined); setDialogOpen(true); };
+
   const active = accounts.filter((a) => !a.is_archived);
   const total = active.reduce((s, a) => s + a.current_balance, 0);
   const statementByCard = Object.fromEntries(statements.map((s) => [s.account_id, s]));
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Accounts</h1>
-          <p className="text-muted-foreground">Total across all wallets: <span className="font-medium text-foreground">{formatMoney(total, currency)}</span></p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setTransferOpen(true)}><ArrowLeftRight className="mr-2 h-4 w-4" />Transfer</Button>
-          <Button onClick={() => { setEditing(undefined); setDialogOpen(true); }}><Plus className="mr-2 h-4 w-4" />Add account</Button>
-        </div>
-      </div>
+    <>
+      <PageHead
+        title="Accounts"
+        actions={(
+          <>
+            <IconButton icon={ArrowLeftRight} label="Move money between accounts" onClick={() => setTransferOpen(true)} />
+            <IconButton icon={Plus} tone="solid" label="Add an account" onClick={() => add()} />
+          </>
+        )}
+      >
+        {formatMoney(total, currency)} in all, after what you owe on cards.
+      </PageHead>
 
-      {isLoading ? (
-        <CardGridSkeleton count={3} />
-      ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {active.map((a) => {
-            const Icon = TYPE_ICONS[a.type];
-            const isCredit = a.type === 'credit';
-            const owed = isCredit ? Math.max(0, -a.current_balance) : 0;
-            const utilizationPct = isCredit && a.credit_limit ? Math.min(100, Math.round((owed / a.credit_limit) * 100)) : 0;
-            return (
-              <Card key={a.id} className="hover-lift cursor-pointer" onClick={() => { setEditing(a); setDialogOpen(true); }}>
-                <CardContent className="p-5">
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg" style={{ backgroundColor: `${a.color || '#16a34a'}20`, color: a.color || '#16a34a' }}>
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {isCredit && a.autopay_enabled && <Zap className="h-3.5 w-3.5 text-warning" />}
-                      <span className="text-xs uppercase text-muted-foreground">{a.type}</span>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground">{a.name}</p>
-                  {isCredit ? (
-                    <>
-                      <p className={`mt-1 text-xl font-semibold tabular-nums ${owed > 0 ? 'text-destructive' : ''}`}>{formatMoney(owed, a.currency)} owed</p>
-                      {a.credit_limit ? (
-                        <>
-                          <Progress value={utilizationPct} className="mt-2 h-1.5" />
-                          <p className="mt-1 text-xs text-muted-foreground">{formatMoney(a.credit_limit - owed, a.currency)} available of {formatMoney(a.credit_limit, a.currency)}</p>
-                        </>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">No credit limit set</p>
-                      )}
-                      <StatementSummary statement={statementByCard[a.id]} />
-                    </>
-                  ) : (
-                    <p className="mt-1 text-xl font-semibold tabular-nums">{formatMoney(a.current_balance, a.currency)}</p>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
-          {active.length === 0 && (
-            <p className="col-span-full text-sm text-muted-foreground">No accounts yet. Add your first wallet to start tracking.</p>
-          )}
-        </div>
-      )}
+      <div className="mo-wrap mo-page">
+        {isLoading ? <CardGridSkeleton count={3} /> : active.length === 0 ? (
+          <Empty action={<Button onClick={() => add()}>Add an account</Button>}>No accounts yet. Add your bank, your cash or a card to start.</Empty>
+        ) : (
+          <div className="mo-grid">
+            {active.map((a, i) => (a.type === 'credit' ? (
+              <PlasticCard key={a.id} account={a} statement={statementByCard[a.id]} onOpen={() => { setEditing(a); setDialogOpen(true); }} />
+            ) : (
+              <button key={a.id} type="button" className={`mo-bill mo-note-${i % 5}`} aria-label={`Edit ${a.name}, ${formatMoney(a.current_balance, a.currency)}`} onClick={() => { setEditing(a); setDialogOpen(true); }}>
+                <Rosette className="mo-bill-rose" />
+                <span className="mo-tile-head"><b className="text-lg leading-tight">{a.name}</b><Pencil aria-hidden="true" className="h-5 w-5 shrink-0" /></span>
+                <span>{TYPE_LABEL[a.type]}</span>
+                <span className="mo-bill-sum">{formatMoney(a.current_balance, a.currency)}</span>
+              </button>
+            )))}
+          </div>
+        )}
+      </div>
 
       <AccountDialog open={dialogOpen} onOpenChange={setDialogOpen} account={editing} />
       <TransferDialog open={transferOpen} onOpenChange={setTransferOpen} accounts={active} currency={currency} />
-    </div>
+    </>
+  );
+}
+
+/** A credit card: what is owed, how much of the limit that is, and the bill. */
+function PlasticCard({ account: a, statement, onOpen }: { account: Account; statement?: CreditCardStatement; onOpen: () => void }) {
+  const owed = Math.max(0, -a.current_balance);
+  const used = a.credit_limit ? Math.min(100, Math.round((owed / a.credit_limit) * 100)) : 0;
+  return (
+    <button type="button" className="mo-bill mo-plastic" aria-label={`Edit ${a.name}, ${formatMoney(owed, a.currency)} owed`} onClick={onOpen}>
+      <span className="mo-tile-head"><b className="text-lg leading-tight">{a.name}</b><Pencil aria-hidden="true" className="h-5 w-5 shrink-0" /></span>
+      <span>Credit card{a.autopay_enabled && ', pays itself'}</span>
+      <span className="mo-bill-sum">{formatMoney(owed, a.currency)} owed</span>
+      {a.credit_limit ? (
+        <span className="block">
+          <span className="mo-limit block"><span style={{ width: `${used}%` }} /></span>
+          {formatMoney(a.credit_limit - owed, a.currency)} free of {formatMoney(a.credit_limit, a.currency)}
+        </span>
+      ) : <span>No limit set</span>}
+      <StatementSummary statement={statement} />
+    </button>
   );
 }
 
@@ -125,34 +117,30 @@ function StatementSummary({ statement }: { statement?: CreditCardStatement }) {
 
   if (!statement.statement_day) {
     return (
-      <p className="mt-3 border-t border-border pt-2 text-xs text-muted-foreground">
-        Set a statement day to split this into "billed" and "not yet billed".
-      </p>
+      <span className="mt-2 block text-sm">Set a statement day to split this into billed and not yet billed.</span>
     );
   }
 
   const overdue = statement.amount_due > 0 && statement.due_date != null && daysUntil(statement.due_date) < 0;
 
   return (
-    <div className="mt-3 space-y-1 border-t border-border pt-2 text-xs">
+    <span className="mt-2 block text-sm">
       {statement.amount_due > 0 ? (
-        <p className={overdue ? 'text-destructive' : ''}>
-          <span className="font-medium tabular-nums">{formatMoney(statement.amount_due, statement.currency)}</span>
-          {' '}due {statement.due_date ? formatRelativeDay(statement.due_date).toLowerCase() : ''}
-          {statement.statement_date && <span className="text-muted-foreground"> · {formatDayMonth(statement.statement_date)} statement</span>}
-        </p>
+        <span className={`block ${overdue ? 'mo-late' : ''}`}>
+          <b>{formatMoney(statement.amount_due, statement.currency)}</b>
+          {' '}due {statement.due_date ? relativeDayInText(statement.due_date) : ''}
+          {statement.statement_date && <>, {formatDayMonth(statement.statement_date)} statement</>}
+        </span>
       ) : (
-        <p className="text-muted-foreground">
+        <span className="block">
           Nothing billed right now
-          {statement.next_statement_date ? ` · next statement ${formatDayMonth(statement.next_statement_date)}` : ''}
-        </p>
+          {statement.next_statement_date ? `. Next statement ${formatDayMonth(statement.next_statement_date)}.` : '.'}
+        </span>
       )}
       {statement.unbilled_spend > 0 && (
-        <p className="text-muted-foreground">
-          <span className="tabular-nums">{formatMoney(statement.unbilled_spend, statement.currency)}</span> spent since - bills next cycle
-        </p>
+        <span className="block">{formatMoney(statement.unbilled_spend, statement.currency)} spent since, on the next bill</span>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -220,9 +208,13 @@ function AccountDialog({ open, onOpenChange, account }: { open: boolean; onOpenC
 
   const archive = async () => {
     if (!account) return;
-    await updateAccount.mutateAsync({ id: account.id, payload: { is_archived: true } });
-    toast.success('Account archived');
-    onOpenChange(false);
+    try {
+      await updateAccount.mutateAsync({ id: account.id, payload: { is_archived: true } });
+      toast.success('Account archived');
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Something went wrong');
+    }
   };
 
   return (
@@ -298,9 +290,9 @@ function AccountDialog({ open, onOpenChange, account }: { open: boolean; onOpenC
             </div>
           )}
         </div>
-        <DialogFooter className="sm:justify-between">
+        <DialogFooter>
           {account && (
-            <Button variant="ghost" className="text-muted-foreground" onClick={archive}>
+            <Button variant="ghost" className="mr-auto" onClick={archive}>
               <Archive className="mr-2 h-4 w-4" />Archive
             </Button>
           )}

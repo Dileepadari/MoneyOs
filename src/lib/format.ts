@@ -5,7 +5,7 @@
  */
 
 // Intl.NumberFormat construction is expensive; the app formats thousands of
-// amounts per render pass, so one formatter per currency is reused.
+// amounts per render pass, so one formatter per currency and length is reused.
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
 /**
@@ -15,10 +15,13 @@ const currencyFormatters = new Map<string, Intl.NumberFormat>();
  * @public
  */
 export function formatMoney(amount: number, currency = 'INR'): string {
-  let formatter = currencyFormatters.get(currency);
+  // Paise only when there are some: a column of .00 hides the numbers that matter.
+  const digits = Math.round(amount * 100) % 100 === 0 ? 0 : 2;
+  const key = `${currency}${digits}`;
+  let formatter = currencyFormatters.get(key);
   if (!formatter) {
-    formatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency, maximumFractionDigits: 2 });
-    currencyFormatters.set(currency, formatter);
+    formatter = new Intl.NumberFormat('en-IN', { style: 'currency', currency, minimumFractionDigits: digits, maximumFractionDigits: digits });
+    currencyFormatters.set(key, formatter);
   }
   return formatter.format(amount);
 }
@@ -76,6 +79,11 @@ export function formatRelativeDay(dateLike: string | Date): string {
   if (diffDays === -1) return 'Yesterday';
   if (diffDays === 1) return 'Tomorrow';
   return formatDate(d);
+}
+
+/** The same inside a sentence: "due today", but "due 5 Jan 2027". @public */
+export function relativeDayInText(dateLike: string | Date): string {
+  return formatRelativeDay(dateLike).replace(/^(Today|Yesterday|Tomorrow)$/, (w) => w.toLowerCase());
 }
 
 /** Formats an instant for an `<input type="datetime-local">` value. @public */

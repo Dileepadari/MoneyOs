@@ -1,3 +1,4 @@
+import type { DuePayment } from '@/lib/upcoming';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   accounts, categories, paymentMethods, transactions, loans, budgets, goals, bills, recurringRules, reports, processDue, creditCards,
@@ -213,11 +214,9 @@ export function usePayLoanInstallment() {
   });
 }
 
-/** One payment that was missed: an instalment of a loan, or a cycle of a subscription. */
-export type MissedPayment = { loanId: string; paymentId: string } | { ruleId: string; period: string };
-
 /**
- * Records missed payments one after another, oldest first, each on its due date.
+ * Records payments one after another, oldest first. Missed ones go on the day they
+ * were due; one paid as it falls due is recorded today.
  *
  * In order because a subscription only accepts its current cycle. Every payment is
  * guarded on the server, so if one fails the rest are left alone and trying again
@@ -227,12 +226,12 @@ export function useCatchUp() {
   const invalidate = useMoneyMutationInvalidation();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payments: MissedPayment[]) => {
+    mutationFn: async ({ payments, onDueDate = true }: { payments: DuePayment[]; onDueDate?: boolean }) => {
       let done = 0;
       try {
         for (const p of payments) {
-          if ('ruleId' in p) await recurringRules.post(p.ruleId, p.period, true);
-          else await loans.payInstallment(p.loanId, p.paymentId, true);
+          if ('ruleId' in p) await recurringRules.post(p.ruleId, p.period, onDueDate);
+          else await loans.payInstallment(p.loanId, p.paymentId, onDueDate);
           done++;
         }
       } catch (err) {

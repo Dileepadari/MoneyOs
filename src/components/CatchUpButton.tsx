@@ -1,6 +1,6 @@
 /**
- * Records every missed payment of one loan or subscription, after saying exactly
- * what that does to the account.
+ * Records the payments of one loan or subscription, after saying exactly what
+ * that does to the account.
  *
  * @module dues
  */
@@ -11,29 +11,33 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { useCatchUp, type MissedPayment } from '@/hooks/useMoneyData';
+import { useCatchUp } from '@/hooks/useMoneyData';
+import type { DuePayment } from '@/lib/upcoming';
 import { formatMoney } from '@/lib/format';
 
 interface Props {
   name: string;
-  payments: MissedPayment[];
+  payments: DuePayment[];
   /** What they cover, "Oct 2026 to Dec 2026". */
-  span: string;
+  span?: string;
   total: number;
   currency: string;
   /** The account the money comes out of. */
   account?: string;
+  /** Missed payments go on the day each was due. One paid as it falls due goes on today. */
+  onDueDate?: boolean;
 }
 
-export function CatchUpButton({ name, payments, span, total, currency, account }: Props) {
+export function CatchUpButton({ name, payments, span, total, currency, account, onDueDate = true }: Props) {
   const [open, setOpen] = useState(false);
   const catchUp = useCatchUp();
   const count = payments.length;
+  const many = count > 1;
 
   const record = async () => {
     try {
-      await catchUp.mutateAsync(payments);
-      toast.success(`Recorded ${count} payments for ${name}`);
+      await catchUp.mutateAsync({ payments, onDueDate });
+      toast.success(many ? `Recorded ${count} payments for ${name}` : `${name} is marked paid`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Something went wrong');
     }
@@ -41,21 +45,23 @@ export function CatchUpButton({ name, payments, span, total, currency, account }
 
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)} disabled={catchUp.isPending}>
-        {catchUp.isPending ? 'Recording...' : `Mark all ${count} paid`}
+      <Button onClick={() => setOpen(true)} disabled={catchUp.isPending}>
+        {catchUp.isPending ? 'Recording...' : many ? `Mark all ${count} paid` : 'Mark paid'}
       </Button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Mark {count} payments as paid?</AlertDialogTitle>
+            <AlertDialogTitle>{many ? `Mark ${count} payments as paid?` : `Mark ${name} as paid?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {name}, {span}. This records {count} payments, {formatMoney(total, currency)} in all, each on the day it was due,
-              and takes that amount off {account ? `${account}'s` : 'the account'} balance in MoneyOS. No real money moves.
+              {many ? `${name}${span ? `, ${span}` : ''}. ` : span ? `For ${span}. ` : ''}
+              This records {many ? `${count} payments, ${formatMoney(total, currency)} in all` : `a payment of ${formatMoney(total, currency)}`},{' '}
+              {onDueDate ? (many ? 'each on the day it was due' : 'on the day it was due') : 'dated today'},
+              and takes that amount off {account ? `the balance of ${account}` : 'the account'} in MoneyOS. No real money moves.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={record}>Mark all paid</AlertDialogAction>
+            <AlertDialogAction onClick={record}>{many ? 'Mark all paid' : 'Mark paid'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

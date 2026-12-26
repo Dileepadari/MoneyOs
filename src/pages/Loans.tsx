@@ -3,10 +3,8 @@
  *
  * @module loans
  */
-import { useEffect, useMemo, useState } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -23,33 +21,46 @@ import {
   useBills, useCreateBill, useUpdateBill, useDeleteBill,
 } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatMoney, formatDate, formatRelativeDay, formatCyclePeriod } from '@/lib/format';
+import { formatMoney, formatDate, relativeDayInText, formatCyclePeriod } from '@/lib/format';
 import { daysUntil, openCycles, periodSpan } from '@/lib/upcoming';
 import { CatchUpButton } from '@/components/CatchUpButton';
-import { Plus, Landmark, CheckCircle2, Pencil, Trash2, Repeat, Zap } from 'lucide-react';
+import { Check, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { preventAccidentalDialogClose, cn } from '@/lib/utils';
+import { ConfirmDelete } from '@/components/ConfirmDelete';
+import { Progress } from '@/components/ui/progress';
+import { Empty, IconButton, PageHead } from '@/components/money/parts';
 import { LoansSkeleton } from '@/components/skeletons/pages';
 import type { Loan, RecurringFrequency, RecurringRule, Bill } from '@/lib/api';
 
 export default function Loans() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">EMIs &amp; Bills</h1>
-        <p className="text-muted-foreground">Loans, subscriptions, and bill reminders - all your recurring obligations in one place.</p>
+    <>
+      <PageHead title="Dues">Loans, subscriptions and bills, and when each has to be paid.</PageHead>
+      <div className="mo-wrap mo-page">
+        <Tabs defaultValue="loans">
+          <TabsList>
+            <TabsTrigger value="loans">Loans</TabsTrigger>
+            <TabsTrigger value="recurring">Subscriptions</TabsTrigger>
+            <TabsTrigger value="bills">Bills</TabsTrigger>
+          </TabsList>
+          <TabsContent value="loans" className="mt-5"><LoansTab /></TabsContent>
+          <TabsContent value="recurring" className="mt-5"><RecurringTab /></TabsContent>
+          <TabsContent value="bills" className="mt-5"><BillsTab /></TabsContent>
+        </Tabs>
       </div>
+    </>
+  );
+}
 
-      <Tabs defaultValue="loans">
-        <TabsList>
-          <TabsTrigger value="loans">EMIs &amp; Loans</TabsTrigger>
-          <TabsTrigger value="recurring">Subscriptions</TabsTrigger>
-          <TabsTrigger value="bills">Bill reminders</TabsTrigger>
-        </TabsList>
-        <TabsContent value="loans" className="mt-4"><LoansTab /></TabsContent>
-        <TabsContent value="recurring" className="mt-4"><RecurringTab /></TabsContent>
-        <TabsContent value="bills" className="mt-4"><BillsTab /></TabsContent>
-      </Tabs>
+const EVERY: Record<RecurringFrequency, string> = { daily: 'a day', weekly: 'a week', monthly: 'a month', yearly: 'a year' };
+
+/** What a tab adds up to, with its add button. */
+function TabHead({ children, label, onAdd }: { children: ReactNode; label: string; onAdd: () => void }) {
+  return (
+    <div className="mb-4 flex min-h-11 items-center justify-between gap-4">
+      <p className="text-lg font-semibold">{children}</p>
+      <IconButton icon={Plus} tone="solid" label={label} onClick={onAdd} />
     </div>
   );
 }
@@ -88,65 +99,60 @@ function LoansTab() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button onClick={() => { setEditing(undefined); setOpen(true); }}><Plus className="mr-2 h-4 w-4" />Add loan</Button>
-      </div>
+    <div>
+      <TabHead label="Add a loan" onAdd={() => { setEditing(undefined); setOpen(true); }}>
+        {loans.length > 0 && `${loans.filter((l) => l.status === 'active').length} running`}
+      </TabHead>
 
-      {isLoading ? <LoansSkeleton /> : (
-      <div className="space-y-4">
+      {isLoading ? <LoansSkeleton /> : loans.length === 0 ? (
+        <Empty>No loans here. Add one and every instalment is worked out for you.</Empty>
+      ) : (
+      <div className="mo-stack">
         {loans.map((l) => {
           const nextDue = nextDueByLoan.get(l.id);
-          const missed = pendingPayments.filter((p) => p.loan_id === l.id && daysUntil(p.due_date) < 0);
+          const pending = pendingPayments.filter((p) => p.loan_id === l.id);
+          const missed = pending.filter((p) => daysUntil(p.due_date) < 0);
           const owed = missed.reduce((sum, p) => sum + p.principal_component + p.interest_component, 0);
+          const paid = Math.max(0, l.tenure_months - pending.length);
           return (
-          <Card key={l.id}>
-            <CardContent className="p-5">
-              <div className="flex w-full items-center justify-between">
-                <button className="flex flex-1 items-center gap-3 text-left" onClick={() => setExpanded(expanded === l.id ? undefined : l.id)}>
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><Landmark className="h-5 w-5" /></div>
-                  <div>
-                    <p className="font-medium">{l.name}</p>
-                    <p className="text-xs text-muted-foreground">{l.lender_name} · {formatMoney(l.emi_amount, currency)}/month</p>
-                    {missed.length > 1 ? (
-                      <p className="mt-0.5 text-xs text-destructive">
-                        {missed.length} missed since {formatDate(missed[0].due_date)} · <span className="font-medium">{formatMoney(owed, currency)}</span>
-                      </p>
-                    ) : nextDue ? (
-                      <p className="mt-0.5 text-xs">
-                        Next due <span className="font-medium">{formatRelativeDay(nextDue.due_date)}</span> · {formatMoney(nextDue.principal_component + nextDue.interest_component, currency)}
-                      </p>
-                    ) : l.status === 'active' ? (
-                      <p className="mt-0.5 text-xs text-muted-foreground">No pending installments</p>
-                    ) : null}
-                  </div>
+          <article key={l.id} className="mo-tile">
+            <div className="mo-tile-head">
+              <div className="min-w-0">
+                <h2 className="mo-h3">{l.name}</h2>
+                <p>{[l.lender_name, `${formatMoney(l.emi_amount, currency)} a month`, l.status !== 'active' && l.status].filter(Boolean).join(', ')}</p>
+              </div>
+              <div className="mo-tile-acts">
+                <IconButton icon={Pencil} label={`Edit ${l.name}`} onClick={() => { setEditing(l); setOpen(true); }} />
+                <IconButton icon={Trash2} tone="danger" label={`Delete ${l.name}`} onClick={() => setDeleting(l)} />
+              </div>
+            </div>
+            <Progress value={(paid / Math.max(1, l.tenure_months)) * 100} className="my-2" aria-label={`${paid} of ${l.tenure_months} paid`} />
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <div>
+                {missed.length > 1 ? (
+                  <p className="mo-late font-bold">{missed.length} missed since {formatDate(missed[0].due_date)}, {formatMoney(owed, currency)}</p>
+                ) : nextDue ? (
+                  <p className={daysUntil(nextDue.due_date) < 0 ? 'mo-late font-bold' : ''}>
+                    {daysUntil(nextDue.due_date) < 0 ? 'Was due' : 'Next due'} {relativeDayInText(nextDue.due_date)}, {formatMoney(nextDue.principal_component + nextDue.interest_component, currency)}
+                  </p>
+                ) : <p>Nothing left to pay.</p>}
+                <button type="button" className="mo-link cursor-pointer" aria-expanded={expanded === l.id} onClick={() => setExpanded(expanded === l.id ? undefined : l.id)}>
+                  {expanded === l.id ? 'Hide the instalments' : `${paid} of ${l.tenure_months} paid. See them all`}
                 </button>
-                <div className="flex items-center gap-1">
-                  <Badge variant={l.status === 'active' ? 'default' : 'secondary'} className="mr-1">{l.status}</Badge>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => { setEditing(l); setOpen(true); }}>
-                    <Pencil className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => setDeleting(l)}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </div>
               </div>
               {missed.length > 1 && (
-                <div className="mt-3">
-                  <CatchUpButton
-                    name={l.name} currency={currency} total={owed}
-                    payments={missed.map((p) => ({ loanId: l.id, paymentId: p.id }))}
-                    span={`EMI ${missed[0].installment_number} to ${missed[missed.length - 1].installment_number}`}
-                    account={accounts.find((a) => a.id === l.account_id)?.name}
-                  />
-                </div>
+                <CatchUpButton
+                  name={l.name} currency={currency} total={owed}
+                  payments={missed.map((p) => ({ loanId: l.id, paymentId: p.id }))}
+                  span={`EMI ${missed[0].installment_number} to ${missed[missed.length - 1].installment_number}`}
+                  account={accounts.find((a) => a.id === l.account_id)?.name}
+                />
               )}
-              {expanded === l.id && <LoanSchedule loanId={l.id} currency={currency} />}
-            </CardContent>
-          </Card>
+            </div>
+            {expanded === l.id && <LoanSchedule loanId={l.id} currency={currency} />}
+          </article>
           );
         })}
-        {loans.length === 0 && <p className="text-sm text-muted-foreground">No loans tracked yet.</p>}
       </div>
       )}
 
@@ -171,7 +177,6 @@ function LoansTab() {
 function LoanSchedule({ loanId, currency }: { loanId: string; currency: string }) {
   const { data: schedule = [] } = useLoanSchedule(loanId);
   const payInstallment = usePayLoanInstallment();
-  const paid = schedule.filter((p) => p.status === 'paid').length;
 
   const pay = async (paymentId: string) => {
     try {
@@ -183,28 +188,19 @@ function LoanSchedule({ loanId, currency }: { loanId: string; currency: string }
   };
 
   return (
-    <div className="mt-4 border-t border-border pt-4">
-      <p className="mb-3 text-sm text-muted-foreground">{paid} of {schedule.length} installments paid</p>
-      <div className="max-h-72 space-y-1 overflow-y-auto">
-        {schedule.map((p) => (
-          <div key={p.id} className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-            <div className="flex items-center gap-2">
-              <span className="w-6 text-muted-foreground">#{p.installment_number}</span>
-              <span>{formatDate(p.due_date)}</span>
-              {p.status === 'paid' && <CheckCircle2 className="h-3.5 w-3.5 text-success" />}
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="tabular-nums">{formatMoney(p.principal_component + p.interest_component, currency)}</span>
-              {p.status !== 'paid' ? (
-                <Button size="sm" variant="outline" onClick={() => pay(p.id)} disabled={payInstallment.isPending}>Mark paid</Button>
-              ) : (
-                <span className="w-[88px] text-right text-xs text-muted-foreground">Paid</span>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    <ol className="mt-3 max-h-96 overflow-y-auto border-t-2 border-dashed border-[color:var(--mo-line)] pr-1">
+      {schedule.map((p) => (
+        <li key={p.id} className="flex min-h-12 items-center justify-between gap-3 border-b border-[color:var(--mo-faint)] py-1">
+          <span className="min-w-0"><b className="inline-block w-9">{p.installment_number}</b>{formatDate(p.due_date)}</span>
+          <span className="flex items-center gap-3">
+            <span>{formatMoney(p.principal_component + p.interest_component, currency)}</span>
+            {p.status !== 'paid'
+              ? <IconButton icon={Check} tone="solid" label={`Mark instalment ${p.installment_number} paid`} onClick={() => pay(p.id)} disabled={payInstallment.isPending} />
+              : <span className="mo-good w-[42px] text-center font-bold">Paid</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -383,48 +379,34 @@ function RecurringTab() {
   };
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-start justify-between space-y-0">
-        <div>
-          <CardTitle className="text-base">Subscriptions &amp; recurring</CardTitle>
-          <CardDescription>
-            Track recurring bills and subscriptions. {monthlyTotal > 0 && <>~{formatMoney(monthlyTotal, currency)}/month across {rules.filter((r) => r.is_active).length} active.</>}
-          </CardDescription>
-        </div>
-        <Button size="sm" onClick={() => { setEditing(undefined); setOpen(true); }}><Plus className="mr-2 h-4 w-4" />Add</Button>
-      </CardHeader>
-      <CardContent className="space-y-1">
+    <div>
+      <TabHead label="Add a subscription" onAdd={() => { setEditing(undefined); setOpen(true); }}>
+        {monthlyTotal > 0 && `About ${formatMoney(Math.round(monthlyTotal), currency)} a month across ${rules.filter((r) => r.is_active).length} active`}
+      </TabHead>
+      {rules.length === 0 && <Empty>No subscriptions yet. Add rent, a phone plan or anything else that comes round again.</Empty>}
+      <div className="mo-stack">
         {rules.map((r) => {
           const overdue = r.is_active && daysUntil(r.next_run_date) < 0;
           const missed = r.is_active && !r.auto_post ? openCycles(r).missed : [];
           const behind = missed.length > 1;
           return (
-          <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-            <div className={cn('flex min-w-0 flex-1 basis-40 items-center gap-2', !r.is_active && 'text-muted-foreground line-through')}>
-              <Repeat className="h-3.5 w-3.5 shrink-0" />
-              <div className="min-w-0">
-                <p className="truncate">{r.name} - {formatMoney(r.amount, currency)}/{r.frequency}</p>
-                {r.last_posted_period && (
-                  <p className="truncate text-xs text-muted-foreground">Last paid for {formatCyclePeriod(r.frequency, r.last_posted_period)}</p>
-                )}
-              </div>
-              {r.auto_post && <Badge variant="secondary" className="shrink-0 gap-1"><Zap className="h-2.5 w-2.5" />Autopay</Badge>}
+          <article key={r.id} className={cn('mo-tile grid items-center gap-x-6 gap-y-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_19rem]', !r.is_active && 'opacity-70')}>
+            <div className="min-w-0">
+              <h2 className="mo-h3">{r.name}</h2>
+              <p>{formatMoney(r.amount, currency)} {EVERY[r.frequency]}{r.auto_post && ', pays itself'}</p>
             </div>
-            {/* Which cycle the next payment covers - "Aug 2026", not just a
-                date - so it's obvious whether a click already registered. */}
-            <div className="w-full pl-6 sm:w-44 sm:shrink-0 sm:pl-0 sm:text-right">
+            {/* Which cycle the next payment covers, "Aug 2026", not just a date,
+                so it is clear whether a click already registered. */}
+            <div className="min-w-0">
               {r.is_active ? (
-                <>
-                  <p className="truncate text-xs text-muted-foreground">
-                    Due for <span className={cn('font-medium text-foreground', overdue && 'text-destructive')}>{behind ? periodSpan(r.frequency, missed) : formatCyclePeriod(r.frequency, r.next_run_date)}</span>
-                  </p>
-                  <p className={cn('truncate text-[11px] text-muted-foreground', overdue && 'text-destructive')}>{behind ? `${missed.length} missed, ${formatMoney(r.amount * missed.length, currency)}` : formatRelativeDay(r.next_run_date)}</p>
-                </>
-              ) : (
-                <p className="text-xs text-muted-foreground">Paused</p>
-              )}
+                <p className={overdue ? 'mo-late font-bold' : ''}>
+                  {behind ? `${missed.length} missed, ${periodSpan(r.frequency, missed)}, ${formatMoney(r.amount * missed.length, currency)}`
+                    : `${overdue ? 'Was due' : 'Due'} ${relativeDayInText(r.next_run_date)} for ${formatCyclePeriod(r.frequency, r.next_run_date)}`}
+                </p>
+              ) : <p className="font-bold">Paused</p>}
+              {r.last_posted_period && <p className="text-sm">Last paid for {formatCyclePeriod(r.frequency, r.last_posted_period)}</p>}
             </div>
-            <div className="ml-auto flex shrink-0 items-center gap-1">
+            <div className={cn(!r.is_active || r.auto_post ? '-ml-2' : '', 'flex flex-wrap items-center gap-1 md:ml-0 md:justify-end')}>
               {behind ? (
                 <CatchUpButton
                   name={r.name} currency={currency} total={r.amount * missed.length} span={periodSpan(r.frequency, missed)}
@@ -432,23 +414,16 @@ function RecurringTab() {
                   account={accounts.find((a) => a.id === r.account_id)?.name}
                 />
               ) : r.is_active && !r.auto_post && (
-                <Button size="sm" variant="outline" onClick={() => markPaid(r)} disabled={!!posting}>
-                  {posting === r.id ? 'Posting...' : 'Mark paid'}
-                </Button>
+                <IconButton icon={Check} tone="solid" label={`Mark ${r.name} paid for ${formatCyclePeriod(r.frequency, r.next_run_date)}`} onClick={() => markPaid(r)} disabled={!!posting} />
               )}
-              <Button size="sm" variant="outline" onClick={() => toggleActive(r.id, r.is_active)}>{r.is_active ? 'Pause' : 'Resume'}</Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => { setEditing(r); setOpen(true); }}>
-                <Pencil className="h-3.5 w-3.5" />
-              </Button>
-              <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => setDeleting(r)}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
+              <IconButton icon={r.is_active ? Pause : Play} label={`${r.is_active ? 'Pause' : 'Resume'} ${r.name}`} onClick={() => toggleActive(r.id, r.is_active)} />
+              <IconButton icon={Pencil} label={`Edit ${r.name}`} onClick={() => { setEditing(r); setOpen(true); }} />
+              <IconButton icon={Trash2} tone="danger" label={`Delete ${r.name}`} onClick={() => setDeleting(r)} />
             </div>
-          </div>
+          </article>
           );
         })}
-        {rules.length === 0 && <p className="text-sm text-muted-foreground">No subscriptions tracked yet.</p>}
-      </CardContent>
+      </div>
 
       <RecurringRuleDialog open={open} onOpenChange={setOpen} rule={editing} />
 
@@ -464,7 +439,7 @@ function RecurringTab() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </div>
   );
 }
 
@@ -586,7 +561,9 @@ function RecurringRuleDialog({ open, onOpenChange, rule }: { open: boolean; onOp
 function BillsTab() {
   const { user } = useAuth();
   const currency = user?.default_currency || 'INR';
-  const { data: bills = [] } = useBills();
+  const { data: all = [] } = useBills();
+  // What still has to be paid comes first, soonest at the top.
+  const bills = [...all].sort((a, b) => Number(a.is_paid) - Number(b.is_paid) || a.due_date.localeCompare(b.due_date));
   const createBill = useCreateBill();
   const updateBill = useUpdateBill();
   const deleteBill = useDeleteBill();
@@ -594,6 +571,7 @@ function BillsTab() {
   const [amount, setAmount] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [editing, setEditing] = useState<Bill | undefined>(undefined);
+  const [deleting, setDeleting] = useState<Bill | undefined>(undefined);
   const [editName, setEditName] = useState('');
   const [editAmount, setEditAmount] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
@@ -624,48 +602,45 @@ function BillsTab() {
     }
   };
 
-  const remove = async (id: string) => {
+  const tick = async (b: Bill) => {
     try {
-      await deleteBill.mutateAsync(id);
-      toast.success('Reminder deleted');
+      await updateBill.mutateAsync({ id: b.id, payload: { is_paid: true } });
+      toast.success(`${b.name} is ticked off`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Something went wrong');
     }
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Bill reminders</CardTitle>
-        <CardDescription>Standalone due-date reminders, separate from EMIs.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid grid-cols-3 gap-2">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Electricity bill" className="col-span-3" />
-          <Input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount" />
-          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="col-span-2" />
-          <Button onClick={add} className="col-span-3"><Plus className="mr-2 h-4 w-4" />Add reminder</Button>
-        </div>
-        <div className="space-y-1">
+    <div className="mo-stack">
+      <form className="mo-tile grid grid-cols-2 items-end gap-3 md:grid-cols-[minmax(0,1fr)_10rem_12rem_auto]" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+        <div className="col-span-2 md:col-span-1"><Label htmlFor="bill-name">Bill</Label><Input id="bill-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Electricity" /></div>
+        <div><Label htmlFor="bill-amount">Amount</Label><Input id="bill-amount" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} /></div>
+        <div><Label htmlFor="bill-due">Due on</Label><Input id="bill-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></div>
+        <Button type="submit" className="col-span-2 min-h-12 md:col-span-1" disabled={createBill.isPending}><Plus />Add</Button>
+      </form>
+      {bills.length === 0 ? <Empty>No bills to remember. Add one above and it shows on your home page before it is due.</Empty> : (
+        <div className="mo-tile">
           {bills.map((b) => (
-            <div key={b.id} className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-              <div className={cn('min-w-0 truncate', b.is_paid && 'text-muted-foreground line-through')}>{b.name} - {formatMoney(b.amount, currency)} · due {formatDate(b.due_date)}</div>
-              <div className="flex shrink-0 items-center gap-1">
-                {!b.is_paid && (
-                  <Button size="sm" variant="outline" onClick={() => updateBill.mutate({ id: b.id, payload: { is_paid: true } })}>Mark paid</Button>
-                )}
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => openEdit(b)}>
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground" onClick={() => remove(b.id)}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+            <div key={b.id} className={cn('mo-entry', b.is_paid && 'opacity-70')}>
+              <div className="min-w-0">
+                <p className="mo-entry-what">{b.name}</p>
+                <p className={!b.is_paid && daysUntil(b.due_date) < 0 ? 'mo-late font-bold' : ''}>{b.is_paid ? 'Paid' : daysUntil(b.due_date) < 0 ? 'Was due' : 'Due'} {b.is_paid ? '' : relativeDayInText(b.due_date)}</p>
+              </div>
+              <span className="mo-entry-sum">{formatMoney(b.amount, currency)}</span>
+              <div className="mo-entry-acts">
+                {!b.is_paid && <IconButton icon={Check} tone="solid" label={`Tick off ${b.name}. Your balance does not change.`} onClick={() => tick(b)} />}
+                <IconButton icon={Pencil} label={`Edit ${b.name}`} onClick={() => openEdit(b)} />
+                <IconButton icon={Trash2} tone="danger" label={`Delete ${b.name}`} onClick={() => setDeleting(b)} />
               </div>
             </div>
           ))}
-          {bills.length === 0 && <p className="text-sm text-muted-foreground">No reminders set.</p>}
         </div>
-      </CardContent>
+      )}
+
+      <ConfirmDelete open={!!deleting} onClose={() => setDeleting(undefined)} title={`Delete "${deleting?.name}"?`} onConfirm={() => deleteBill.mutateAsync(deleting!.id)}>
+        The reminder is removed.
+      </ConfirmDelete>
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(undefined)}>
         <DialogContent {...preventAccidentalDialogClose}>
@@ -690,6 +665,6 @@ function BillsTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   );
 }

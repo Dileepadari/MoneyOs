@@ -77,20 +77,20 @@ Two more things the author kept hitting, both visible in how the app is built:
 
 ## Screenshots
 
-Every image is a real 1440x900 viewport render of the app with the demo account seeded. This page shows **light mode**; the same gallery in dark mode is at **[README.md](./README.md)**.
+Every image is a real 1440x900 viewport render of the app, filled with made-up money. This page shows **light mode**; the same gallery in dark mode is at **[README.md](./README.md)**.
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <img src="./docs/screenshots/light/01-dashboard.png" alt="Dashboard showing balances, spending trend and upcoming dues" loading="lazy">
-      <p align="center"><b>Dashboard</b><br><sub>Balances, this month's trend, and everything due in the next 15 days.</sub></p>
+      <img src="./docs/screenshots/light/01-dashboard.png" alt="Home with a wallet holding a banknote per account, and the month underneath" loading="lazy">
+      <p align="center"><b>Home</b><br><sub>What you have, what the next 15 days will take, then the latest receipts and budgets.</sub></p>
     </td>
     <td width="33%" valign="top">
-      <img src="./docs/screenshots/light/02-transactions.png" alt="Transaction ledger grouped by day with category tags" loading="lazy">
-      <p align="center"><b>Transactions</b><br><sub>The full ledger, grouped by day, searchable and filterable.</sub></p>
+      <img src="./docs/screenshots/light/02-transactions.png" alt="Entries written out as one receipt per day" loading="lazy">
+      <p align="center"><b>Entries</b><br><sub>Everything in, out or moved, one receipt a day, searchable and filterable.</sub></p>
     </td>
     <td width="33%" valign="top">
-      <img src="./docs/screenshots/light/03-accounts.png" alt="Account cards including a credit card with its statement cycle" loading="lazy">
+      <img src="./docs/screenshots/light/03-accounts.png" alt="Accounts drawn as banknotes, and a credit card with its statement cycle" loading="lazy">
       <p align="center"><b>Accounts</b><br><sub>Wallets and cards, with billed and unbilled split out per card.</sub></p>
     </td>
   </tr>
@@ -100,11 +100,11 @@ Every image is a real 1440x900 viewport render of the app with the demo account 
       <p align="center"><b>Reports</b><br><sub>Income against expense and spend by category, over any range.</sub></p>
     </td>
     <td width="33%" valign="top">
-      <img src="./docs/screenshots/light/05-budgets.png" alt="Budget cards with progress bars, one over its limit in red" loading="lazy">
+      <img src="./docs/screenshots/light/05-budgets.png" alt="Budgets as stacks of ten coins, one over its limit in red" loading="lazy">
       <p align="center"><b>Budgets</b><br><sub>Per-category limits, with overspend called out rather than clipped.</sub></p>
     </td>
     <td width="33%" valign="top">
-      <img src="./docs/screenshots/light/06-goals.png" alt="Savings goals with progress and required monthly contribution" loading="lazy">
+      <img src="./docs/screenshots/light/06-goals.png" alt="Savings goals as clay pots filling up, with the monthly amount needed" loading="lazy">
       <p align="center"><b>Goals</b><br><sub>Targets, progress, and the monthly rate needed to hit the date.</sub></p>
     </td>
   </tr>
@@ -127,18 +127,18 @@ Every image is a real 1440x900 viewport render of the app with the demo account 
 <details>
 <summary><b>Settings</b></summary>
 <br>
-<img src="./docs/screenshots/light/10-settings.png" alt="Settings with profile, theme mode, accent palette and category management" loading="lazy">
+<img src="./docs/screenshots/light/10-settings.png" alt="Settings with profile, dark mode, cover colour and category management" loading="lazy">
 </details>
 
 ## Responsive layout
 
-Each image is its own device viewport, not a crop of the desktop layout. The sidebar collapses into a sheet, stat tiles stack two-up, and the quick-add button stays within thumb reach.
+Each image is its own device viewport, not a crop of the desktop layout. The page links fold into a menu, text gets smaller with the screen, and the button to add an entry stays in the top bar.
 
 <table>
   <tr>
     <td width="20%" valign="top">
-      <img src="./docs/screenshots/responsive/light/mobile-dashboard.png" alt="Dashboard at 390px wide" loading="lazy">
-      <p align="center"><sub><b>Dashboard</b><br>390 x 844</sub></p>
+      <img src="./docs/screenshots/responsive/light/mobile-dashboard.png" alt="Home at 390px wide" loading="lazy">
+      <p align="center"><sub><b>Home</b><br>390 x 844</sub></p>
     </td>
     <td width="20%" valign="top">
       <img src="./docs/screenshots/responsive/light/mobile-transactions.png" alt="Transactions at 390px wide" loading="lazy">
@@ -183,7 +183,7 @@ Each image is its own device viewport, not a crop of the desktop layout. The sid
 - Net worth that counts outstanding loan principal against balances
 
 **The app itself**
-- Light and dark mode plus six accent palettes and a custom colour
+- Light and dark mode, and six colours for the cover
 - Currency choice per profile
 - CSV and JSON export of your data
 - Works offline-free: no data leaves your own backend
@@ -256,7 +256,7 @@ Two things to know. Uncategorised spend gets its own bucket rather than being dr
 
 ### Theming
 
-**Settings > Appearance.** Light or dark, six accent palettes, and a custom colour if none fit. The choice is stored per device.
+**Settings > Looks.** Light or dark, and the colour of the cover: marigold, mint, sky, coral, lilac or sand. The choice is stored per device.
 
 ### Exporting your data
 

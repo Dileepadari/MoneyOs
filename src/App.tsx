@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { Toaster } from '@/components/ui/sonner';
+import { AuthFrame } from '@/components/AuthFrame';
+import { NotLoaded } from '@/components/LoadGuard';
 import { AppShell } from '@/components/layout/AppShell';
 import Auth from '@/pages/Auth';
 import Dashboard from '@/pages/Dashboard';
@@ -20,8 +22,9 @@ const queryClient = new QueryClient({
 });
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { user, loading } = useAuth();
+  const { user, loading, unreachable } = useAuth();
   if (loading) return <AuthSkeleton />;
+  if (!user && unreachable) return <AuthFrame><NotLoaded onRetry={() => window.location.reload()} /></AuthFrame>;
   if (!user) return <Navigate to="/auth" replace />;
   return <>{children}</>;
 }

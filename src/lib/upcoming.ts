@@ -26,7 +26,18 @@ export interface UpcomingItem {
   /** How many payments have gone by unpaid. 0 when it is not late. */
   missed: number;
   href: string;
+  /** The payments to record when it is settled, oldest first. Empty when it cannot be from here. */
+  payments: DuePayment[];
+  billId?: string;
+  accountId?: string;
+  /** Pays itself on the day, so there is nothing to do. */
+  auto?: boolean;
+  /** An earlier payment of the same thing is still open and has to go first. */
+  waits?: boolean;
 }
+
+/** One payment: an instalment of a loan, or a cycle of a subscription. */
+export type DuePayment = { loanId: string; paymentId: string } | { ruleId: string; period: string };
 
 /** Whole days from today to a `YYYY-MM-DD` date; negative once overdue. @public */
 export function daysUntil(dateStr: string): number {
@@ -99,7 +110,7 @@ export function buildUpcomingItems(params: {
 
   for (const b of bills) {
     if (b.is_paid) continue;
-    out.push({ key: `bill-${b.id}`, kind: 'bill', label: b.name, amount: b.amount, dueDate: b.due_date, overdue: daysUntil(b.due_date) < 0, missed: daysUntil(b.due_date) < 0 ? 1 : 0, href: '/loans' });
+    out.push({ key: `bill-${b.id}`, kind: 'bill', label: b.name, amount: b.amount, dueDate: b.due_date, overdue: daysUntil(b.due_date) < 0, missed: daysUntil(b.due_date) < 0 ? 1 : 0, href: '/loans', billId: b.id, payments: [] });
   }
 
   const loanName = Object.fromEntries(loans.map((l) => [l.id, l.name]));
@@ -117,6 +128,8 @@ export function buildUpcomingItems(params: {
         label: `${loanName[loanId] ?? 'Loan'} - EMI ${first.installment_number}${group.length > 1 ? ` to ${last.installment_number}` : ''}`,
         amount: group.reduce((sum, p) => sum + emiAmount(p), 0),
         dueDate: first.due_date, overdue: group === late, missed: group === late ? late.length : 0, href: '/loans',
+        accountId: loans.find((l) => l.id === loanId)?.account_id,
+        payments: group.map((p) => ({ loanId, paymentId: p.id })),
       });
     }
   }
@@ -124,11 +137,12 @@ export function buildUpcomingItems(params: {
   for (const r of rules) {
     if (!r.is_active || r.type === 'income') continue;
     const { missed, next } = openCycles(r);
-    const line = { key: `rule-${r.id}`, kind: 'recurring' as const, label: r.name, href: '/loans' };
+    const line = { key: `rule-${r.id}`, kind: 'recurring' as const, label: r.name, href: '/loans', accountId: r.account_id, auto: r.auto_post };
+    const pay = (periods: string[]) => (r.auto_post ? [] : periods.map((period) => ({ ruleId: r.id, period })));
     if (missed.length) {
-      out.push({ ...line, period: periodSpan(r.frequency, missed), amount: r.amount * missed.length, dueDate: missed[0], overdue: true, missed: missed.length });
+      out.push({ ...line, period: periodSpan(r.frequency, missed), amount: r.amount * missed.length, dueDate: missed[0], overdue: true, missed: missed.length, payments: pay(missed) });
     }
-    if (next) out.push({ ...line, period: formatCyclePeriod(r.frequency, next), amount: r.amount, dueDate: next, overdue: false, missed: 0 });
+    if (next) out.push({ ...line, period: formatCyclePeriod(r.frequency, next), amount: r.amount, dueDate: next, overdue: false, missed: 0, payments: missed.length ? [] : pay([next]), waits: missed.length > 0 && !r.auto_post });
   }
 
   // Only the closed statement is a due. Spend after the statement date sits in
@@ -138,7 +152,7 @@ export function buildUpcomingItems(params: {
     out.push({
       key: `card-${s.account_id}`, kind: 'credit_card', label: `${s.name} bill`,
       period: s.statement_date ? `${formatCyclePeriod('monthly', s.statement_date)} statement` : undefined,
-      amount: s.amount_due, dueDate: s.due_date, overdue: daysUntil(s.due_date) < 0, missed: daysUntil(s.due_date) < 0 ? 1 : 0, href: '/accounts',
+      amount: s.amount_due, dueDate: s.due_date, overdue: daysUntil(s.due_date) < 0, missed: daysUntil(s.due_date) < 0 ? 1 : 0, href: '/accounts', accountId: s.account_id, auto: s.autopay_enabled, payments: [],
     });
   }
 

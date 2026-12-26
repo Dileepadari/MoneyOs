@@ -9,13 +9,16 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCategories, useReportsSummary } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatMoney, formatDayMonth } from '@/lib/format';
+import { PageHead } from '@/components/money/parts';
 import { ReportsSkeleton } from '@/components/skeletons/pages';
 import { UNCATEGORIZED_KEY } from '@/lib/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 
-const PIE_COLORS = ['#059669', '#0284c7', '#ea580c', '#7c3aed', '#e11d48', '#d97706', '#0d9488', '#db2777', '#84cc16', '#64748b'];
+const PIE_COLORS = ['#f0a01e', '#0f7f8c', '#c22a66', '#6a4bb5', '#e2744a', '#4b93cf', '#6f9a3a', '#a8651b', '#d58bb4', '#3e4a9a'];
 // Uncategorised spend keeps a neutral grey rather than borrowing a palette colour.
-const UNCATEGORIZED_COLOR = '#94a3b8';
+const UNCATEGORIZED_COLOR = '#9a99ad';
+
+const compact = (n: number) => n.toLocaleString('en-IN', { notation: 'compact', maximumFractionDigits: 1 });
 
 export default function Reports() {
   const { user } = useAuth();
@@ -41,43 +44,44 @@ export default function Reports() {
   const uncategorized = summary?.by_category?.[UNCATEGORIZED_KEY] ?? 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Reports</h1>
-          <p className="text-muted-foreground">See where your money actually goes.</p>
-        </div>
-        <Tabs value={range} onValueChange={(v) => setRange(v as typeof range)}>
-          <TabsList>
-            <TabsTrigger value="day">Day</TabsTrigger>
-            <TabsTrigger value="week">Week</TabsTrigger>
-            <TabsTrigger value="month">Month</TabsTrigger>
-            <TabsTrigger value="year">Year</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
-
+    <>
+      <PageHead
+        title="Reports"
+        actions={(
+          <Tabs value={range} onValueChange={(v) => setRange(v as typeof range)}>
+            <TabsList className="text-foreground">
+              <TabsTrigger value="day">Day</TabsTrigger>
+              <TabsTrigger value="week">Week</TabsTrigger>
+              <TabsTrigger value="month">Month</TabsTrigger>
+              <TabsTrigger value="year">Year</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+      >
+        Where your money went.
+      </PageHead>
+      <div className="mo-wrap mo-page mo-stack">
       {isLoading ? <ReportsSkeleton /> : (
       <>
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <SummaryTile label="Income" value={formatMoney(summary?.totals.income ?? 0, currency)} tone="success" />
-        <SummaryTile label="Expense" value={formatMoney(summary?.totals.expense ?? 0, currency)} tone="destructive" />
-        <SummaryTile label="Net" value={formatMoney(summary?.totals.net ?? 0, currency)} />
-        <SummaryTile label="Group spend" value={formatMoney(summary?.totals.group_expense_total ?? 0, currency)} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <SummaryTile label="In" value={formatMoney(summary?.totals.income ?? 0, currency)} tone="success" />
+        <SummaryTile label="Out" value={formatMoney(summary?.totals.expense ?? 0, currency)} tone="destructive" />
+        <SummaryTile label="Left over" value={formatMoney(summary?.totals.net ?? 0, currency)} />
+        <SummaryTile label="With others" value={formatMoney(summary?.totals.group_expense_total ?? 0, currency)} />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-base">Income vs expense</CardTitle></CardHeader>
+          <CardHeader><CardTitle>In and out</CardTitle></CardHeader>
           <CardContent className="h-72">
             {summary && summary.trend.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={summary.trend}>
-                  <XAxis dataKey="date" tickFormatter={formatBucket} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} width={40} />
-                  <Tooltip formatter={(v: number) => formatMoney(v, currency)} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 }} />
-                  <Bar dataKey="income" fill="hsl(var(--success))" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expense" fill="hsl(var(--destructive))" radius={[4, 4, 0, 0]} />
+                  <XAxis dataKey="date" tickFormatter={formatBucket} tick={{ fontSize: 15, fill: 'var(--mo-ink)' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 15, fill: 'var(--mo-ink)' }} axisLine={false} tickLine={false} width={58} tickFormatter={compact} />
+                  <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} labelFormatter={formatBucket} formatter={(v: number) => formatMoney(v, currency)} contentStyle={{ background: 'hsl(var(--card))', border: '2px solid var(--mo-line)', borderRadius: 3, fontSize: 16, color: 'var(--mo-ink)' }} itemStyle={{ color: 'var(--mo-ink)' }} />
+                  <Bar name="In" dataKey="income" fill="hsl(var(--success))" radius={[2, 2, 0, 0]} />
+                  <Bar name="Out" dataKey="expense" fill="hsl(var(--destructive))" radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             ) : <EmptyChart />}
@@ -85,7 +89,7 @@ export default function Reports() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-base">Spend by category</CardTitle></CardHeader>
+          <CardHeader><CardTitle>Spend by category</CardTitle></CardHeader>
           <CardContent className="h-72">
             {categoryData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
@@ -96,7 +100,7 @@ export default function Reports() {
                   <Pie data={categoryData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={55} outerRadius={90} paddingAngle={categoryData.length > 1 ? 2 : 0}>
                     {categoryData.map((c) => <Cell key={c.id} fill={c.color} />)}
                   </Pie>
-                  <Tooltip formatter={(v: number) => formatMoney(v, currency)} contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 }} />
+                  <Tooltip formatter={(v: number) => formatMoney(v, currency)} contentStyle={{ background: 'hsl(var(--card))', border: '2px solid var(--mo-line)', borderRadius: 3, fontSize: 16, color: 'var(--mo-ink)' }} itemStyle={{ color: 'var(--mo-ink)' }} />
                 </PieChart>
               </ResponsiveContainer>
             ) : <EmptyChart />}
@@ -105,12 +109,12 @@ export default function Reports() {
       </div>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Category breakdown</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Category breakdown</CardTitle></CardHeader>
         <CardContent className="space-y-2">
           {categoryData.map((c) => (
-            <div key={c.id} className="flex items-center justify-between text-sm">
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: c.color }} />
+            <div key={c.id} className="flex items-center justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: c.color }} />
                 {c.name}
               </div>
               <span className="tabular-nums font-medium">{formatMoney(c.value, currency)}</span>
@@ -119,20 +123,20 @@ export default function Reports() {
           {categoryData.length === 0 && <p className="text-sm text-muted-foreground">Nothing spent in this period yet.</p>}
           {uncategorized > 0 && (
             <p className="pt-1 text-xs text-muted-foreground">
-              {formatMoney(uncategorized, currency)} of this has no category yet - set one on those transactions (or on the subscription that posts them) to split it out.
+              {formatMoney(uncategorized, currency)} of this has no category. Set one on those entries, or on the subscription that posts them, to split it out.
             </p>
           )}
         </CardContent>
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Budget vs actual</CardTitle></CardHeader>
+        <CardHeader><CardTitle>Against your budgets</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           {(summary?.budgets ?? []).map((b) => {
             const pct = Math.min(100, Math.round((b.spent / b.amount_limit) * 100));
             return (
               <div key={b.id} className="text-sm">
-                <div className="mb-1 flex justify-between">
+                <div className="mb-1 flex justify-between gap-4">
                   <span>{b.category_id ? categoryName[b.category_id] || 'Category' : 'Overall'}</span>
                   <span className={b.spent > b.amount_limit ? 'text-destructive' : 'text-muted-foreground'}>
                     {formatMoney(b.spent, currency)} / {formatMoney(b.amount_limit, currency)}
@@ -149,18 +153,17 @@ export default function Reports() {
       </Card>
       </>
       )}
-    </div>
+      </div>
+    </>
   );
 }
 
 function SummaryTile({ label, value, tone }: { label: string; value: string; tone?: 'success' | 'destructive' }) {
   return (
-    <Card>
-      <CardContent className="p-4">
-        <p className="text-xs text-muted-foreground">{label}</p>
-        <p className={`mt-1 text-lg font-semibold tabular-nums ${tone === 'success' ? 'text-success' : tone === 'destructive' ? 'text-destructive' : ''}`}>{value}</p>
-      </CardContent>
-    </Card>
+    <div className="mo-tile">
+      <p className="font-semibold">{label}</p>
+      <p className={`mo-entry-sum whitespace-normal break-words ${tone === 'success' ? 'mo-good' : tone === 'destructive' ? 'mo-late' : ''}`}>{value}</p>
+    </div>
   );
 }
 

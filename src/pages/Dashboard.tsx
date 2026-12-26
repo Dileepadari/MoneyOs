@@ -1,189 +1,221 @@
 /**
- * Landing screen: balances, this month's trend, what is due next, and the latest transactions.
+ * Home: what you have, what has to be paid, what you spent lately, and what is
+ * left of each budget.
  *
  * @module dashboard
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { useAccounts, useTransactions, useReportsSummary, useLoans, usePendingLoanPayments, useBills, useRecurringRules, useCreditCardStatements } from '@/hooks/useMoneyData';
+import {
+  useAccounts, useBills, useBudgets, useCategories, useCreditCardStatements, useGoals, useLoans, usePendingLoanPayments,
+  useRecurringRules, useReportsSummary, useTransactions,
+} from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
-import { formatMoney, formatRelativeDay } from '@/lib/format';
-import { ArrowDownRight, ArrowUpRight, Wallet, TrendingUp, TrendingDown, AlertCircle, Landmark, Repeat, CreditCard } from 'lucide-react';
+import { formatDayMonth, formatMoney } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { TransactionDialog } from '@/components/transactions/TransactionDialog';
 import { DashboardSkeleton } from '@/components/skeletons/pages';
-import { AreaChart, Area, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { Button } from '@/components/ui/button';
+import { Cheque } from '@/components/money/Cheque';
+import { CoinStack, CoverLines, MoneyPot, Wallet } from '@/components/money/art';
+import { Empty, ReceiptPaper } from '@/components/money/parts';
 import type { Transaction } from '@/lib/api';
-import { buildUpcomingItems, daysUntil, type UpcomingKind } from '@/lib/upcoming';
+import { balanceLine, byDay, coinsLeft, type Receipt } from '@/lib/story';
+import { buildUpcomingItems, daysUntil } from '@/lib/upcoming';
+import { monthlyToReach } from '@/lib/goals';
 
 const UPCOMING_WINDOW_DAYS = 15;
-
-const KIND_ICON: Record<UpcomingKind, typeof Wallet> = {
-  loan: Landmark, bill: AlertCircle, recurring: Repeat, credit_card: CreditCard,
-};
-
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
-}
+const RECEIPT_DAYS = 5;
+const RECEIPT_LINES = 4;
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const currency = user?.default_currency || 'INR';
   const { data: accounts = [], isLoading: accountsLoading } = useAccounts();
-  const { data: recentTx = [] } = useTransactions({ limit: 6 });
+  const { data: recent = [] } = useTransactions({ limit: 60 });
   const { data: summary, isLoading: summaryLoading } = useReportsSummary('month');
   const { data: loans = [] } = useLoans();
   const { data: pendingPayments = [] } = usePendingLoanPayments();
   const { data: bills = [] } = useBills();
   const { data: rules = [] } = useRecurringRules();
   const { data: cardStatements = [] } = useCreditCardStatements();
-  const [editingTx, setEditingTx] = useState<Transaction | undefined>(undefined);
+  const [editing, setEditing] = useState<Transaction | undefined>(undefined);
 
-  // Cards are excluded: their balance is negative when owed, so including them
-  // would subtract card spend from spendable cash the moment it is swiped.
-  // Card debt still counts in Net worth and appears as its own upcoming due.
-  const totalBalance = accounts.filter((a) => a.type !== 'credit').reduce((s, a) => s + a.current_balance, 0);
-  const currency = user?.default_currency || 'INR';
+  // Cards are left out: their balance is negative when owed, so counting them
+  // would take card spending off the cash you have the moment it is swiped.
+  // Card debt still counts in net worth and has its own cheque below.
+  const purses = accounts.filter((a) => a.type !== 'credit' && !a.is_archived);
+  const balance = purses.reduce((s, a) => s + a.current_balance, 0);
+  const accountName = Object.fromEntries(accounts.map((a) => [a.id, a.name]));
 
-  // Every kind of due, merged and windowed to the next 15 days.
-  const upcomingDues = useMemo(() => {
-    const items = buildUpcomingItems({ bills, loans, pendingPayments, rules, cardStatements });
-    return items.filter((i) => daysUntil(i.dueDate) <= UPCOMING_WINDOW_DAYS);
-  }, [bills, loans, pendingPayments, rules, cardStatements]);
+  const dues = useMemo(
+    () => buildUpcomingItems({ bills, loans, pendingPayments, rules, cardStatements }).filter((i) => daysUntil(i.dueDate) <= UPCOMING_WINDOW_DAYS),
+    [bills, loans, pendingPayments, rules, cardStatements],
+  );
+  const days = useMemo(() => byDay(recent).slice(0, RECEIPT_DAYS), [recent]);
 
   if (accountsLoading || summaryLoading) return <DashboardSkeleton />;
+  const month = [summary?.totals.income, summary?.totals.expense, summary?.net_worth].map((n) => formatMoney(n ?? 0, currency));
+  // Three long sums do not fit side by side on a phone, so they go one under the other.
+  const monthLong = month.some((m) => m.length > 9);
+  const total = formatMoney(balance, currency);
+  const notes = [...purses].sort((a, b) => b.current_balance - a.current_balance)
+    .map((a) => ({ id: a.id, name: a.name, amount: formatMoney(a.current_balance, a.currency) }));
+  // Rozha One is about 0.56 of its size wide, so a long sum gets smaller type instead of a second line.
+  const sumStyle = { '--sum': `${Math.min(17, 150 / total.length)}vw`, '--sum-max': `${Math.min(8.6, 58 / total.length)}rem` } as CSSProperties;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{greeting()}, {user?.display_name?.split(' ')[0]}</h1>
-        <p className="text-muted-foreground">Here's where your money stands this month.</p>
-      </div>
+    <>
+      <section className="mo-cover">
+        <CoverLines />
+        <div className="mo-wrap mo-cover-body">
+          <div className="mo-have">
+            <p>You have</p>
+            <h1 style={sumStyle}>{total}</h1>
+            <p className="mo-have-line">
+              {purses.length ? balanceLine(balance, dues, currency, UPCOMING_WINDOW_DAYS) : 'Add your first account to start.'}
+            </p>
+            <div className="mo-have-acts">
+              {dues.length > 0 && <Button asChild><a href="#dues">See what is due</a></Button>}
+              <Button asChild variant="outline"><Link to="/accounts">{purses.length ? 'Correct a balance' : 'Add an account'}</Link></Button>
+            </div>
+          </div>
+          <Wallet notes={notes} more={Math.max(0, notes.length - 3)} />
+        </div>
+      </section>
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <StatTile icon={Wallet} label="Total balance" value={formatMoney(totalBalance, currency)} />
-        <StatTile icon={ArrowUpRight} label="Income (month)" value={formatMoney(summary?.totals.income ?? 0, currency)} tone="success" />
-        <StatTile icon={ArrowDownRight} label="Spent (month)" value={formatMoney(summary?.totals.expense ?? 0, currency)} tone="destructive" />
-        <StatTile
-          icon={summary && summary.totals.net >= 0 ? TrendingUp : TrendingDown}
-          label="Net worth"
-          value={formatMoney(summary?.net_worth ?? 0, currency)}
-        />
-      </div>
+      <div className="mo-wrap"><dl className={cn('mo-month', monthLong && 'is-long')}>
+        <div><dt>In this month</dt><dd className="mo-good">{month[0]}</dd></div>
+        <div><dt>Out this month</dt><dd className="mo-late">{month[1]}</dd></div>
+        <div><dt>Net worth</dt><dd>{month[2]}</dd></div>
+      </dl></div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-base">Spending trend (this month)</CardTitle>
-          </CardHeader>
-          <CardContent className="h-64">
-            {summary && summary.trend.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={summary.trend}>
-                  <defs>
-                    <linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="hsl(var(--destructive))" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="hsl(var(--destructive))" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="hsl(var(--success))" stopOpacity={0.3} />
-                      <stop offset="100%" stopColor="hsl(var(--success))" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis dataKey="date" tickFormatter={(d) => d.slice(8)} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    formatter={(v: number) => formatMoney(v, currency)}
-                    contentStyle={{ background: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: 8, fontSize: 12 }}
-                  />
-                  <Area type="monotone" dataKey="income" stroke="hsl(var(--success))" fill="url(#incomeFill)" strokeWidth={2} />
-                  <Area type="monotone" dataKey="expense" stroke="hsl(var(--destructive))" fill="url(#expenseFill)" strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <p className="flex h-full items-center justify-center text-sm text-muted-foreground">No transactions yet this month.</p>
-            )}
-          </CardContent>
-        </Card>
+      {dues.length > 0 && (
+        <section id="dues" className="mo-section mo-dues scroll-mt-16" aria-labelledby="dues-title">
+          <div className="mo-wrap">
+            <div className="mo-section-head">
+              <h2 id="dues-title" className="mo-h2">Cheques to sign</h2>
+              <p>{dues.length} to pay by {formatDayMonth(new Date(Date.now() + UPCOMING_WINDOW_DAYS * 864e5))}.</p>
+              <Link to="/loans" className="mo-link">All dues</Link>
+            </div>
+            <div className="mo-cheques">
+              {dues.map((d, i) => (
+                <Cheque key={d.key} due={d} currency={currency} account={d.accountId && d.kind !== 'credit_card' ? accountName[d.accountId] : undefined}
+                  wide={i === 0 && dues.length % 2 === 1} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Upcoming dues</CardTitle>
-            <p className="text-xs text-muted-foreground">Next {UPCOMING_WINDOW_DAYS} days - EMIs, bills, subscriptions, and credit card dues</p>
-          </CardHeader>
-          <CardContent className="max-h-72 space-y-1 overflow-y-auto">
-            {upcomingDues.map((d) => {
-              const Icon = KIND_ICON[d.kind];
-              return (
-                <Link key={d.key} to={d.href} className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Icon className={`h-4 w-4 shrink-0 ${d.overdue ? 'text-destructive' : 'text-warning'}`} />
-                    <div className="min-w-0">
-                      <p className="truncate">{d.label}</p>
-                      {d.period && <p className="truncate text-xs text-muted-foreground">for {d.period}</p>}
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="font-medium tabular-nums">{formatMoney(d.amount, currency)}</p>
-                    <p className={`text-xs ${d.overdue ? 'text-destructive' : 'text-muted-foreground'}`}>{d.missed > 1 ? `${d.missed} missed` : formatRelativeDay(d.dueDate)}</p>
-                  </div>
-                </Link>
-              );
-            })}
-            {upcomingDues.length === 0 && (
-              <p className="px-2 py-4 text-sm text-muted-foreground">Nothing due in the next {UPCOMING_WINDOW_DAYS} days - you're all caught up.</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">Recent transactions</CardTitle>
-          <Link to="/transactions" className="text-sm text-primary hover:underline">View all</Link>
-        </CardHeader>
-        <CardContent className="space-y-1">
-          {recentTx.length === 0 && <p className="text-sm text-muted-foreground">No transactions yet - add your first one.</p>}
-          {recentTx.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setEditingTx(t)}
-              className="flex w-full items-center justify-between rounded-lg px-2 py-2 text-left text-sm hover:bg-muted"
-            >
-              <div className="min-w-0 pr-3">
-                <p className="truncate font-medium">{t.description || (t.type === 'transfer' ? 'Transfer' : 'Untitled')}</p>
-                <p className="text-xs text-muted-foreground">{formatRelativeDay(t.occurred_at)}</p>
+      <section className="mo-section" aria-labelledby="receipts-title">
+        <div className="mo-wrap">
+          <div className="mo-section-head">
+            <h2 id="receipts-title" className="mo-h2">Latest receipts</h2>
+            {days.length > 0 && <p>{spendingLine(days, currency)}</p>}
+            <Link to="/transactions" className="mo-link">All entries</Link>
+          </div>
+          {days.length ? (
+            <>
+              <div className="mo-rail" />
+              <div className="mo-receipts">
+                {days.map((r) => <DayReceipt key={r.day} receipt={r} currency={currency} onOpen={setEditing} />)}
               </div>
-              <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-                {t.is_group_expense && <Badge variant="secondary">Group</Badge>}
-                <span className={`tabular-nums font-medium ${t.type === 'income' ? 'text-success' : t.type === 'expense' ? 'text-destructive' : ''}`}>
-                  {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}{formatMoney(t.amount, currency)}
-                </span>
-              </div>
-            </button>
-          ))}
-        </CardContent>
-      </Card>
+            </>
+          ) : <Empty>No entries yet. Press + at the top to write your first one.</Empty>}
+        </div>
+      </section>
 
-      {editingTx && <TransactionDialog open={!!editingTx} onOpenChange={(o) => !o && setEditingTx(undefined)} transaction={editingTx} />}
-    </div>
+      <Table />
+      {editing && <TransactionDialog open onOpenChange={(o) => !o && setEditing(undefined)} transaction={editing} />}
+    </>
   );
 }
 
-function StatTile({ icon: Icon, label, value, tone }: { icon: typeof Wallet; label: string; value: string; tone?: 'success' | 'destructive' }) {
+const weekday = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'long' });
+};
+
+function spendingLine(days: Receipt[], currency: string) {
+  const spent = days.reduce((s, d) => s + d.spent, 0);
+  if (!spent) return 'Nothing spent on these days.';
+  const dear = days.reduce((a, b) => (b.spent > a.spent ? b : a));
+  const start = `${formatMoney(spent, currency)} spent over ${days.length} ${days.length === 1 ? 'day' : 'days'}.`;
+  return days.length > 1 ? `${start} ${weekday(dear.day)}, ${formatDayMonth(dear.day)}, was the dear one.` : start;
+}
+
+function DayReceipt({ receipt, currency, onOpen }: { receipt: Receipt; currency: string; onOpen: (t: Transaction) => void }) {
+  const { day, items, spent } = receipt;
+  const hidden = items.length - RECEIPT_LINES;
   return (
-    <Card>
-      <CardContent className="flex items-start justify-between p-4">
+    <ReceiptPaper title={<>{weekday(day)}<small>{formatDayMonth(day)}</small></>}>
+      <div className="mo-till">
+        {items.slice(0, RECEIPT_LINES).map((t) => {
+          const name = t.description || (t.type === 'transfer' ? 'Transfer' : 'No description');
+          return (
+            <button key={t.id} type="button" title={name} onClick={() => onOpen(t)}>
+              <span>{name}</span>
+              <span className={t.type === 'income' ? 'mo-good' : ''}>{t.type === 'income' ? '+' : ''}{t.amount.toLocaleString('en-IN')}</span>
+            </button>
+          );
+        })}
+        {hidden > 0 && <Link to="/transactions" className="mo-link">and {hidden} more</Link>}
+      </div>
+      <p className="mo-receipt-total"><span>Spent</span><b>{formatMoney(spent, currency)}</b></p>
+    </ReceiptPaper>
+  );
+}
+
+/** Budgets and the next goal, side by side on the table. */
+function Table() {
+  const { user } = useAuth();
+  const currency = user?.default_currency || 'INR';
+  const { data: budgets = [] } = useBudgets();
+  const { data: categories = [] } = useCategories('expense');
+  const { data: goals = [] } = useGoals();
+  const { data: summary } = useReportsSummary('month');
+  const active = budgets.filter((b) => b.is_active).slice(0, 5);
+  const goal = goals.filter((g) => g.status === 'active')
+    .sort((a, b) => (a.target_date ?? '9').localeCompare(b.target_date ?? '9'))[0];
+  const name = Object.fromEntries(categories.map((c) => [c.id, c.name]));
+  const perMonth = goal ? monthlyToReach(goal) : 0;
+
+  return (
+    <section className="mo-table" aria-labelledby="budgets-title">
+      <div className="mo-wrap mo-table-row">
         <div>
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className={`mt-1 text-lg font-semibold tabular-nums ${tone === 'success' ? 'text-success' : tone === 'destructive' ? 'text-destructive' : ''}`}>
-            {value}
-          </p>
+          <div className="mo-section-head">
+            <h2 id="budgets-title" className="mo-h2">What is left of each budget</h2>
+            {active.length > 0 && <Link to="/budgets" className="mo-link">All budgets</Link>}
+          </div>
+          {active.length ? (
+            <div className="mo-stacks">
+              {active.map((b) => {
+                const spent = b.category_id ? summary?.by_category[b.category_id] ?? 0 : summary?.totals.expense ?? 0;
+                const left = b.amount_limit - spent;
+                return (
+                  <div key={b.id}>
+                    <CoinStack left={coinsLeft(spent, b.amount_limit)} />
+                    <p>{b.category_id ? name[b.category_id] || 'Category' : 'Everything'}</p>
+                    <p>{left < 0 ? `${formatMoney(-left, currency)} over` : `${formatMoney(left, currency)} left`}</p>
+                  </div>
+                );
+              })}
+            </div>
+          ) : <Empty action={<Button asChild variant="outline"><Link to="/budgets">Set a budget</Link></Button>}>Set a limit for food, travel or anything else, and a stack of ten coins shows what is left of it.</Empty>}
         </div>
-        <Icon className="h-5 w-5 text-muted-foreground" />
-      </CardContent>
-    </Card>
+        {goal && (
+          <Link to="/goals" className="mo-jar">
+            <span className="font-semibold">Saving for</span>
+            <h3 className="mo-h2">{goal.name}</h3>
+            <p className="mb-3 mt-1">{formatMoney(goal.current_amount, currency)} of {formatMoney(goal.target_amount, currency)}.{perMonth > 0 && ` Put in ${formatMoney(perMonth, currency)} a month and you get there.`}</p>
+            <MoneyPot filled={goal.current_amount / goal.target_amount}>
+              <text className="mo-pot-sum" x="160" y="180" textAnchor="middle">{formatMoney(goal.current_amount, currency)}</text>
+            </MoneyPot>
+          </Link>
+        )}
+      </div>
+    </section>
   );
 }

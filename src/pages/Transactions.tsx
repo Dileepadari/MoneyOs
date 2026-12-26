@@ -4,10 +4,7 @@
  * @module transactions
  */
 import { useMemo, useState } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -16,8 +13,10 @@ import {
 import { useAccounts, useCategories, useDeleteTransaction, useTransactions } from '@/hooks/useMoneyData';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatMoney, formatDateTime } from '@/lib/format';
-import { Plus, Search, Trash2, Pencil } from 'lucide-react';
+import { Search, Trash2, Pencil } from 'lucide-react';
 import { TransactionDialog } from '@/components/transactions/TransactionDialog';
+import { Empty, IconButton, PageHead, ReceiptPaper } from '@/components/money/parts';
+import { byDay } from '@/lib/story';
 import { ListSkeleton } from '@/components/skeletons/primitives';
 import { toast } from 'sonner';
 import type { Transaction } from '@/lib/api';
@@ -47,15 +46,7 @@ export default function TransactionsPage() {
   const accountName = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a.name])), [accounts]);
   const categoryName = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c.name])), [categories]);
 
-  const grouped = useMemo(() => {
-    const groups: Record<string, Transaction[]> = {};
-    for (const t of transactions) {
-      const day = t.occurred_at.slice(0, 10);
-      groups[day] ??= [];
-      groups[day].push(t);
-    }
-    return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
-  }, [transactions]);
+  const days = useMemo(() => byDay(transactions), [transactions]);
 
   const confirmDelete = async () => {
     if (!deletingTx) return;
@@ -69,19 +60,18 @@ export default function TransactionsPage() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Transactions</h1>
-        <Button onClick={() => { setEditingTx(undefined); setDialogOpen(true); }}><Plus className="mr-2 h-4 w-4" />Add transaction</Button>
-      </div>
-
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input placeholder="Search description..." className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
+    <>
+      <PageHead title="Entries">
+        Everything that came in, went out or moved.
+      </PageHead>
+      <div className="mo-wrap mo-page mo-stack">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[minmax(0,1fr)_11rem_13rem_13rem]">
+        <div className="relative col-span-2 lg:col-span-1">
+          <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
+          <Input aria-label="Search entries" placeholder="Search" className="pl-10" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger className="w-36"><SelectValue placeholder="Type" /></SelectTrigger>
+          <SelectTrigger aria-label="Type" className="col-span-2 sm:col-span-1 lg:col-span-1"><SelectValue placeholder="Type" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All types</SelectItem>
             <SelectItem value="expense">Expense</SelectItem>
@@ -90,14 +80,14 @@ export default function TransactionsPage() {
           </SelectContent>
         </Select>
         <Select value={accountFilter} onValueChange={setAccountFilter}>
-          <SelectTrigger className="w-40"><SelectValue placeholder="Account" /></SelectTrigger>
+          <SelectTrigger aria-label="Account"><SelectValue placeholder="Account" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All accounts</SelectItem>
             {accounts.map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
           </SelectContent>
         </Select>
         <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-          <SelectTrigger className="w-40"><SelectValue placeholder="Category" /></SelectTrigger>
+          <SelectTrigger aria-label="Category"><SelectValue placeholder="Category" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All categories</SelectItem>
             {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
@@ -106,45 +96,45 @@ export default function TransactionsPage() {
       </div>
 
       {isLoading && <ListSkeleton count={6} withBadge={false} />}
-      {!isLoading && grouped.length === 0 && <p className="text-sm text-muted-foreground">No transactions match these filters.</p>}
+      {!isLoading && days.length === 0 && (
+        <Empty>{search || accountFilter !== 'all' || categoryFilter !== 'all' || typeFilter !== 'all' ? 'No entries match. Try fewer filters.' : 'No entries yet. Press + to write your first one.'}</Empty>
+      )}
 
-      <div className="space-y-6">
-        {!isLoading && grouped.map(([day, txs]) => (
-          <div key={day}>
-            <p className="mb-2 text-sm font-medium text-muted-foreground">{new Date(day).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-            <Card>
-              <CardContent className="divide-y divide-border p-0">
-                {txs.map((t) => (
-                  <div key={t.id} className="group flex items-center justify-between gap-3 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      {/* On a phone the labels go under the description, which needs the room. */}
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
-                        <p className="w-full truncate font-medium sm:w-auto">{t.description || (t.type === 'transfer' ? 'Transfer' : 'Untitled')}</p>
-                        {t.is_group_expense && <Badge variant="secondary">Group</Badge>}
-                        {t.category_id && categoryName[t.category_id] && <Badge variant="outline" className="shrink-0 whitespace-nowrap">{categoryName[t.category_id]}</Badge>}
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {accountName[t.account_id]} · {formatDateTime(t.occurred_at).split(',').slice(1).join(',').trim()}
-                        {t.tags?.length > 0 && ` · ${t.tags.join(', ')}`}
-                      </p>
-                    </div>
-                    <span className={`shrink-0 tabular-nums font-medium ${t.type === 'income' ? 'text-success' : t.type === 'expense' ? 'text-destructive' : ''}`}>
-                      {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}{formatMoney(t.amount, currency)}
-                    </span>
-                    <div className="flex shrink-0 gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingTx(t); setDialogOpen(true); }}>
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => setDeletingTx(t)}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+      {!isLoading && days.map(({ day, items, spent }) => (
+        <ReceiptPaper key={day}>
+          <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 border-b-2 border-dashed border-[color:var(--mo-line)] pb-2">
+            <h2 className="mo-h3">{new Date(`${day}T00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
+            {spent > 0 && <p className="font-semibold">{formatMoney(spent, currency)} spent</p>}
           </div>
-        ))}
+          {items.map((t) => {
+            const name = t.description || (t.type === 'transfer' ? 'Transfer' : 'No description');
+            return (
+              <div key={t.id} className="mo-entry">
+                <div className="min-w-0">
+                  <p className="mo-entry-what">{name}</p>
+                  <p className="text-sm">
+                    {[
+                      accountName[t.account_id],
+                      t.transfer_to_account_id && `to ${accountName[t.transfer_to_account_id] ?? 'another account'}`,
+                      formatDateTime(t.occurred_at).split(',').slice(1).join(',').trim(),
+                      t.category_id && categoryName[t.category_id],
+                      ...(t.tags ?? []),
+                    ].filter(Boolean).join(', ')}
+                    {t.is_group_expense && <span className="mo-tag ml-2">Group</span>}
+                  </p>
+                </div>
+                <span className={`mo-entry-sum ${t.type === 'income' ? 'mo-good' : t.type === 'expense' ? 'mo-late' : ''}`}>
+                  {t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''}{formatMoney(t.amount, currency)}
+                </span>
+                <div className="mo-entry-acts">
+                  <IconButton icon={Pencil} label={`Edit ${name}`} onClick={() => { setEditingTx(t); setDialogOpen(true); }} />
+                  <IconButton icon={Trash2} tone="danger" label={`Delete ${name}`} onClick={() => setDeletingTx(t)} />
+                </div>
+              </div>
+            );
+          })}
+        </ReceiptPaper>
+      ))}
       </div>
 
       <TransactionDialog open={dialogOpen} onOpenChange={setDialogOpen} transaction={editingTx} />
@@ -161,6 +151,6 @@ export default function TransactionsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }

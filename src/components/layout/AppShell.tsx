@@ -1,73 +1,42 @@
 /**
- * Sidebar, mobile nav and the quick-add button that wrap every signed-in screen.
+ * The bar at the top, the page, and the foot that wrap every signed-in screen.
+ *
+ * The bar is one line at every width: the page links move behind a Menu button
+ * when they would not fit.
  *
  * @module layout
  */
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import {
-  LayoutDashboard, Receipt, Wallet, PiggyBank, Target, Landmark, BarChart3, Settings as SettingsIcon,
-  Menu, LogOut,
-} from 'lucide-react';
+import { LogOut, Menu, Moon, Plus, Settings as SettingsIcon, Sun, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { AppSwitcher, Assistant } from '@completeos/ui';
 import { session, GATEWAY_URL } from '@/lib/session';
-import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { QuickAddButton } from '@/components/transactions/QuickAddButton';
+import { IconButton } from '@/components/money/parts';
+import { LoadGuard } from '@/components/LoadGuard';
+import { TransactionDialog } from '@/components/transactions/TransactionDialog';
 import { NotificationsBell } from '@/components/layout/NotificationsBell';
 import { useProcessDue } from '@/hooks/useMoneyData';
-import { cn } from '@/lib/utils';
 import logoMark from '@/assets/logo-mark.png';
+import logoLongWhite from '@/assets/logo-long-white.png';
 
-function LogoBadge({ className }: { className?: string }) {
-  return (
-    <div className={cn('flex shrink-0 items-center justify-center rounded-lg bg-primary/10 p-1.5', className)}>
-      <img src={logoMark} alt="" className="h-full w-full object-contain logo-mono" />
-    </div>
-  );
-}
-
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/transactions', label: 'Transactions', icon: Receipt },
-  { to: '/accounts', label: 'Accounts', icon: Wallet },
-  { to: '/budgets', label: 'Budgets', icon: PiggyBank },
-  { to: '/goals', label: 'Goals', icon: Target },
-  { to: '/loans', label: 'EMIs & Bills', icon: Landmark },
-  { to: '/reports', label: 'Reports', icon: BarChart3 },
-  { to: '/settings', label: 'Settings', icon: SettingsIcon },
+const PAGES = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/transactions', label: 'Entries' },
+  { to: '/accounts', label: 'Accounts' },
+  { to: '/loans', label: 'Dues' },
+  { to: '/budgets', label: 'Budgets' },
+  { to: '/goals', label: 'Goals' },
+  { to: '/reports', label: 'Reports' },
 ];
 
-function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
-  return (
-    <nav className="flex flex-col gap-1">
-      {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-              isActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )
-          }
-        >
-          <Icon className="h-4 w-4 shrink-0" />
-          {label}
-        </NavLink>
-      ))}
-    </nav>
-  );
-}
-
 export function AppShell() {
-  const { user, signOut } = useAuth();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const initials = (user?.display_name || user?.username || '?').slice(0, 2).toUpperCase();
+  const { signOut } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const { pathname } = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const processDue = useProcessDue();
 
   // Stands in for a cron job. Fire and forget: a failure must not block render.
@@ -76,76 +45,44 @@ export function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    setMenuOpen(false);
+    window.scrollTo(0, 0);
+  }, [pathname]);
+
+  const links = PAGES.map(({ to, label, end }) => <NavLink key={to} to={to} end={end}>{label}</NavLink>);
+
   return (
-    <div className="min-h-screen bg-background">
-      <div className="mx-auto flex max-w-[1400px]">
-        {/* Desktop sidebar */}
-        <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-border p-4 md:flex">
-          <div className="mb-6 flex items-center justify-between px-2">
-            <Link to="/" className="flex items-center gap-2">
-              <LogoBadge className="h-8 w-8" />
-              <span className="text-lg font-semibold">MoneyOS</span>
-            </Link>
-            <div className="flex items-center gap-1">
-              <AppSwitcher current="moneyos" hasApp={(app) => session.hasApp(app)} />
-              <NotificationsBell />
-            </div>
-          </div>
-          <NavLinks />
-          <div className="mt-auto flex items-center gap-2 border-t border-border pt-4">
-            <Avatar className="h-8 w-8">
-              <AvatarFallback>{initials}</AvatarFallback>
-            </Avatar>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{user?.display_name}</p>
-              <p className="truncate text-xs text-muted-foreground">@{user?.username}</p>
-            </div>
-            <Button variant="ghost" size="icon" onClick={signOut} title="Sign out">
-              <LogOut className="h-4 w-4" />
-            </Button>
-          </div>
-        </aside>
-
-        {/* min-w-0 lets this column be narrower than its widest row. Without it one long
-            description makes the whole page wider than a phone. */}
-        <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-          {/* Mobile top bar */}
-          <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:hidden">
-            <Link to="/" className="flex items-center gap-2">
-              <LogoBadge className="h-7 w-7" />
-              <span className="font-semibold">MoneyOS</span>
-            </Link>
-            <div className="flex items-center gap-1">
-            <NotificationsBell />
-            <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-              <SheetTrigger asChild>
-                <Button variant="ghost" size="icon"><Menu className="h-5 w-5" /></Button>
-              </SheetTrigger>
-              <SheetContent side="left" className="w-64 p-4">
-                <Link to="/" className="mb-6 flex items-center gap-2 px-2" onClick={() => setMobileOpen(false)}>
-                  <LogoBadge className="h-8 w-8" />
-                  <span className="text-lg font-semibold">MoneyOS</span>
-                </Link>
-                <NavLinks onNavigate={() => setMobileOpen(false)} />
-                <Button variant="ghost" className="mt-6 w-full justify-start gap-3 text-muted-foreground" onClick={signOut}>
-                  <LogOut className="h-4 w-4" /> Sign out
-                </Button>
-              </SheetContent>
-            </Sheet>
-            </div>
-          </header>
-
-          <main className="flex-1 p-4 pb-24 md:p-8 md:pb-8">
-            <Outlet />
-          </main>
+    <div className="flex min-h-screen flex-col bg-background">
+      <header className="mo-bar" onKeyDown={(e) => { if (e.key === 'Escape') setMenuOpen(false); }}>
+        <div className="mo-wrap mo-bar-row">
+          <Link to="/" className="mo-brand"><img src={logoMark} alt="ADK Dev" />MoneyOS</Link>
+          <nav className="mo-links" aria-label="Pages">{links}</nav>
+          <IconButton icon={Plus} tone="solid" label="Add an entry" onClick={() => setAdding(true)} />
+          <NotificationsBell />
+          <AppSwitcher current="moneyos" hasApp={(app) => session.hasApp(app)} align="end" />
+          <Link to="/settings" className="mo-icon mo-wide" aria-label="Settings" title="Settings"><SettingsIcon aria-hidden="true" /></Link>
+          <IconButton icon={theme === 'dark' ? Sun : Moon} className="mo-wide" label={theme === 'dark' ? 'Switch to light' : 'Switch to dark'} onClick={toggleTheme} />
+          <IconButton icon={LogOut} className="mo-wide" label="Sign out" onClick={signOut} />
+          <IconButton icon={menuOpen ? X : Menu} className="mo-narrow" label={menuOpen ? 'Close the menu' : 'Open the menu'} aria-expanded={menuOpen} aria-controls="mo-menu" onClick={() => setMenuOpen(!menuOpen)} />
         </div>
-      </div>
+        {menuOpen && (
+          <nav id="mo-menu" className="mo-wrap mo-menu" aria-label="Pages">
+            {links}
+            <NavLink to="/settings"><SettingsIcon aria-hidden="true" />Settings</NavLink>
+            <button type="button" onClick={toggleTheme}>{theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}{theme === 'dark' ? 'Switch to light' : 'Switch to dark'}</button>
+            <button type="button" onClick={signOut}><LogOut aria-hidden="true" />Sign out</button>
+          </nav>
+        )}
+      </header>
 
-      {/* Cherry stands in the very corner; the quick-add sits directly above
-          her, sharing the same centre so the two line up vertically. */}
-      <div className="fixed bottom-44 right-4 z-40 flex w-24 justify-center">
-        <QuickAddButton />
-      </div>
+      <main className="min-w-0 flex-1"><LoadGuard><Outlet /></LoadGuard></main>
+
+      <footer className="mo-foot">
+        <div className="mo-wrap"><img src={logoLongWhite} alt="ADK Dev, living for dev" /></div>
+      </footer>
+
+      {adding && <TransactionDialog open={adding} onOpenChange={setAdding} />}
 
       <Assistant
         app="moneyos"

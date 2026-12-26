@@ -353,15 +353,21 @@ Tailwind v4, so there is no `tailwind.config.js`. Everything is in `src/index.cs
 - `@theme inline { --color-*: hsl(var(--*)) }` maps Tailwind colour utilities onto CSS custom properties.
 - `@layer base { :root { ... } .dark { ... } }` defines those properties as bare `H S% L%` triples for both modes.
 
-`ThemeContext` then overrides `--primary`, `--ring` and `--accent` inline on `document.documentElement`, picking the dark or light variant of the palette depending on whether `.dark` is set. The values in `index.css` are the initial paint before the context applies its own.
+The look itself is in `src/money.css`: the `--mo-*` colours for both modes, and the `mo-*` classes that draw the money things (cover, wallet, banknotes, cheques, receipts, coin stacks, pots). The drawings are SVG components in `components/money/art.tsx`. Its `@import` has to stay above `@source` in `index.css`, or the build drops it without a word.
 
-Six palettes (`emerald`, `ocean`, `sunset`, `violet`, `rose`, `slate`) plus `custom`. Each defines `primary`, `accent`, `darkPrimary` and `darkAccent`, since a colour readable on white is rarely readable on near-black. A custom palette derives its dark variants by lifting lightness to 62% and 58%.
+Six covers (`marigold`, `mint`, `sky`, `coral`, `lilac`, `sand`) are listed in `ThemeContext`, which only sets `data-cover` on `<html>`; the colours for each are the `[data-cover]` rules in `money.css`.
 
-Preferences persist in `localStorage`: `moneyos-theme`, `moneyos-palette`, `moneyos-custom-primary`, `moneyos-custom-accent`. Mode falls back to `prefers-color-scheme`.
+Preferences persist in `localStorage`: `moneyos-theme` and `moneyos-cover`. Mode falls back to `prefers-color-scheme`.
+
+Text is sized with `clamp()`, so it gets smaller on a phone without a separate set of sizes. Buttons that edit or delete something are icons, through `IconButton`, which requires a label; Save, Cancel and the main action of a screen keep their words. Deleting anything goes through `ConfirmDelete`.
 
 **To add a colour:** add the custom property to both `:root` and `.dark` in `index.css`, then map it in the `@theme inline` block. Adding it to only one mode is the usual mistake.
 
-The brand mark uses `.logo-mono`, a filter that flattens it to black in light mode and white in dark, so one file serves both.
+The short ADK Dev mark sits beside the app name and the long logo is in the footer. In dark mode the short mark is turned white with a filter, so one file serves both.
+
+### When the server is down
+
+`LoadGuard` wraps every page. If a query the page needs has failed and there is nothing cached, the page is hidden and a plain message with **Try again** is shown, because an empty state would read as if the data were gone. `AuthContext` keeps `unreachable` apart from signed out, so a server problem no longer sends anyone to the sign-in page.
 
 ## Frontend structure
 
@@ -370,15 +376,17 @@ src/
   App.tsx                     Router, providers, the RequireAuth gate
   main.tsx                    Mount point
   index.css                   Tailwind v4 config, design tokens, both themes
-  assets/                     Brand mark
+  money.css                   The look: colours for both modes, covers, the drawn parts
+  assets/                     Logos
   components/
-    layout/                   AppShell (nav, quick-add), NotificationsBell
+    layout/                   AppShell (top bar, menu, footer), NotificationsBell
+    money/                    Drawings (art), Cheque, IconButton, PageHead, ReceiptPaper
     skeletons/                Per-page and primitive loading states
-    transactions/             TransactionDialog, QuickAddButton
+    transactions/             TransactionDialog
     ui/                       Vendored shadcn/ui - regenerable, do not hand-edit
   contexts/                   AuthContext, ThemeContext
   hooks/                      useMoneyData (all queries), useDismissedReminders
-  lib/                        api, authToken, format, upcoming, utils
+  lib/                        api, authToken, session, format, upcoming, story, goals, utils
   pages/                      One file per route
 supabase/
   functions/moneyos/          The backend
@@ -397,12 +405,12 @@ Routes, all under `RequireAuth` except `/auth`:
 | Path | Page |
 |---|---|
 | `/auth` | Sign in and sign up |
-| `/` | Dashboard |
-| `/transactions` | Transactions |
+| `/` | Home |
+| `/transactions` | Entries |
 | `/accounts` | Accounts |
 | `/budgets` | Budgets |
 | `/goals` | Goals |
-| `/loans` | EMIs and Bills (three tabs) |
+| `/loans` | Dues (loans, subscriptions, bills) |
 | `/reports` | Reports |
 | `/settings` | Settings |
 | `*` | Redirect to `/` |
@@ -602,8 +610,7 @@ Frontend: redeploy the previous Vercel deployment. Backend: keep a copy of the p
 - **`statement_day` and `due_day` are limited to 1-28.** Avoids month-length edge cases, but cannot represent a card that bills on the 30th.
 - **Single currency per profile.** `currency` exists per account and per transaction, but nothing converts between them; a mixed-currency account list would produce a meaningless total.
 - **No pagination.** Transaction lists are capped by `limit` and load in one request. Fine at a few thousand rows, not at fifty thousand.
-- **Bundle is 965KB before gzip, 277KB after.** Everything is in one chunk; Recharts and framer-motion dominate.
-- **The dashboard stat tiles overflow between 768px and roughly 900px.** The grid is `grid-cols-2 md:grid-cols-4`, so at the `md` breakpoint four tiles share the width and a seven-figure rupee amount is clipped. Visible in the tablet screenshot. The fix is an `lg:grid-cols-4` step, leaving two columns through the tablet range.
+- **Bundle is 1,050KB before gzip, 309KB after.** Everything is in one chunk; Recharts and framer-motion dominate.
 - **Goals are manual.** A contribution does not move money between accounts, so a goal can claim savings the balances do not have.
 - **`activity_log` is barely used.** Written only on transaction creation and never read.
 - **No account deletion.** There is no route to delete a user or export-then-erase.

@@ -8,17 +8,19 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { ConfirmDelete } from '@/components/ConfirmDelete';
+import { IconButton, PageHead } from '@/components/money/parts';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTheme, colorPalettes, type ColorPalette } from '@/contexts/ThemeContext';
+import { COVERS, useTheme } from '@/contexts/ThemeContext';
 import {
   useCategories, useCreateCategory, useUpdateCategory, useDeleteCategory,
   usePaymentMethods, useCreatePaymentMethod, useUpdatePaymentMethod, useDeletePaymentMethod,
 } from '@/hooks/useMoneyData';
 import { auth as authApi, transactions as transactionsApi, type Category, type PaymentMethod, type PaymentMethodCategory } from '@/lib/api';
-import { Sun, Moon, Plus, Download, Check, Trash2 } from 'lucide-react';
+import { Check, Download, Pencil, Plus, Trash2 } from 'lucide-react';
 import { preventAccidentalDialogClose } from '@/lib/utils';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -27,9 +29,6 @@ import { AiKeySettings } from '@completeos/ui';
 import { session, GATEWAY_URL } from '@/lib/session';
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD'];
-const PALETTE_LABELS: Record<Exclude<ColorPalette, 'custom'>, string> = {
-  emerald: 'Emerald', ocean: 'Ocean', sunset: 'Sunset', violet: 'Violet', rose: 'Rose', slate: 'Slate',
-};
 
 export default function Settings() {
   // Reads the shared query cache rather than re-fetching, so the page shows
@@ -38,22 +37,17 @@ export default function Settings() {
   const { isLoading: paymentMethodsLoading } = usePaymentMethods();
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">Settings</h1>
-        <p className="text-muted-foreground">Your profile, appearance, and categories.</p>
+    <>
+      <PageHead title="Settings">Your name, how MoneyOS looks, and the lists you choose from.</PageHead>
+      <div className="mo-wrap mo-page">
+        {categoriesLoading || paymentMethodsLoading ? <SettingsSkeleton /> : (
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-2">
+            <div className="mo-stack"><ProfileCard /><AppearanceCard /><DataExportCard /></div>
+            <div className="mo-stack"><CategoriesCard /><PaymentMethodsCard /><AiKeysCard /></div>
+          </div>
+        )}
       </div>
-      {categoriesLoading || paymentMethodsLoading ? <SettingsSkeleton /> : (
-        <>
-          <ProfileCard />
-          <AppearanceCard />
-          <AiKeysCard />
-          <CategoriesCard />
-          <PaymentMethodsCard />
-          <DataExportCard />
-        </>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -62,7 +56,7 @@ export default function Settings() {
 function AiKeysCard() {
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent className="pt-4 sm:pt-6">
         <AiKeySettings baseUrl={GATEWAY_URL} getAccessToken={() => session.getAccessToken()} />
       </CardContent>
     </Card>
@@ -90,7 +84,7 @@ function ProfileCard() {
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Profile</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Profile</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         <div>
           <Label>Display name</Label>
@@ -110,33 +104,29 @@ function ProfileCard() {
 }
 
 function AppearanceCard() {
-  const { theme, toggleTheme, colorPalette, setColorPalette } = useTheme();
+  const { theme, toggleTheme, cover, setCover } = useTheme();
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Appearance</CardTitle></CardHeader>
+      <CardHeader><CardTitle>Looks</CardTitle></CardHeader>
       <CardContent className="space-y-4">
-        <div className="flex items-center justify-between">
-          <Label>Mode</Label>
-          <Button variant="outline" size="sm" onClick={toggleTheme}>
-            {theme === 'dark' ? <Moon className="mr-2 h-4 w-4" /> : <Sun className="mr-2 h-4 w-4" />}
-            {theme === 'dark' ? 'Dark' : 'Light'}
-          </Button>
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="dark-mode">Dark</Label>
+          <Switch id="dark-mode" checked={theme === 'dark'} onCheckedChange={toggleTheme} />
         </div>
         <div>
-          <Label className="mb-2 block">Accent color</Label>
+          <p className="mb-2 font-semibold">Colour of the cover</p>
           <div className="flex flex-wrap gap-2">
-            {(Object.keys(colorPalettes) as Array<Exclude<ColorPalette, 'custom'>>).map((p) => (
+            {COVERS.map((c) => (
               <button
-                key={p}
-                onClick={() => setColorPalette(p)}
-                className={cn(
-                  'flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors',
-                  colorPalette === p ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted',
-                )}
+                key={c.id}
+                type="button"
+                aria-pressed={cover === c.id}
+                onClick={() => setCover(c.id)}
+                className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-sm border-2 px-3 font-semibold', cover === c.id ? 'border-[color:var(--mo-line)] bg-muted' : 'border-transparent hover:bg-muted')}
               >
-                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: `hsl(${colorPalettes[p].primary})` }} />
-                {PALETTE_LABELS[p]}
-                {colorPalette === p && <Check className="h-3 w-3" />}
+                <span className="h-5 w-5 rounded-full border border-[color:var(--mo-line)]" style={{ backgroundColor: c.swatch }} />
+                {c.label}
+                {cover === c.id && <Check aria-hidden="true" className="h-4 w-4" />}
               </button>
             ))}
           </div>
@@ -147,13 +137,12 @@ function AppearanceCard() {
 }
 
 function EditableChip({ label, canEdit, onEdit, onDelete }: { label: string; canEdit: boolean; onEdit: () => void; onDelete: () => void }) {
-  if (!canEdit) return <Badge variant="outline">{label}</Badge>;
+  if (!canEdit) return <span className="mo-tag inline-flex min-h-9 items-center">{label}</span>;
   return (
-    <span className="group inline-flex items-center gap-1 rounded-full border border-border py-0.5 pl-2.5 pr-1 text-xs">
-      <button className="hover:underline" onClick={onEdit}>{label}</button>
-      <button className="rounded-full p-0.5 text-muted-foreground opacity-60 hover:bg-muted hover:text-destructive hover:opacity-100" onClick={onDelete} title="Delete">
-        <Trash2 className="h-2.5 w-2.5" />
-      </button>
+    <span className="mo-tag inline-flex items-center bg-muted pr-0">
+      {label}
+      <IconButton icon={Pencil} className="-my-0.5 ml-1 !h-9 !w-9" label={`Rename ${label}`} onClick={onEdit} />
+      <IconButton icon={Trash2} tone="danger" className="-my-0.5 !h-9 !w-9" label={`Delete ${label}`} onClick={onDelete} />
     </span>
   );
 }
@@ -166,6 +155,7 @@ function CategoriesCard() {
   const deleteCategory = useDeleteCategory();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
+  const [deleting, setDeleting] = useState<Category | undefined>(undefined);
   const [editing, setEditing] = useState<Category | undefined>(undefined);
   const [editName, setEditName] = useState('');
 
@@ -191,24 +181,15 @@ function CategoriesCard() {
     }
   };
 
-  const remove = async (c: Category) => {
-    try {
-      await deleteCategory.mutateAsync(c.id);
-      toast.success('Category deleted');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Something went wrong');
-    }
-  };
-
   const renderList = (list: Category[]) => (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-2">
       {list.map((c) => (
         <EditableChip
           key={c.id}
           label={c.name}
           canEdit={!c.is_system}
           onEdit={() => { setEditing(c); setEditName(c.name); }}
-          onDelete={() => remove(c)}
+          onDelete={() => setDeleting(c)}
         />
       ))}
     </div>
@@ -217,27 +198,31 @@ function CategoriesCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Categories</CardTitle>
-        <CardDescription>Built-in categories plus any custom ones you add - click a custom one to rename it.</CardDescription>
+        <CardTitle>Categories</CardTitle>
+        <CardDescription>What your entries are filed under. The ones you add can be renamed.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex gap-2">
           <Select value={kind} onValueChange={(v) => setKind(v as 'expense' | 'income')}>
-            <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-32 shrink-0"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="expense">Expense</SelectItem><SelectItem value="income">Income</SelectItem></SelectContent>
           </Select>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New category name" onKeyDown={(e) => e.key === 'Enter' && add()} />
-          <Button onClick={add}><Plus className="h-4 w-4" /></Button>
+          <IconButton icon={Plus} tone="solid" className="self-center" label="Add it to the list" onClick={add} />
         </div>
         <div>
-          <p className="mb-1 text-xs font-medium text-muted-foreground">Expense</p>
+          <p className="mb-1 font-semibold">Expense</p>
           {renderList(expenseCategories)}
         </div>
         <div>
-          <p className="mb-1 text-xs font-medium text-muted-foreground">Income</p>
+          <p className="mb-1 font-semibold">Income</p>
           {renderList(incomeCategories)}
         </div>
       </CardContent>
+
+      <ConfirmDelete open={!!deleting} onClose={() => setDeleting(undefined)} title={`Delete "${deleting?.name}"?`} onConfirm={() => deleteCategory.mutateAsync(deleting!.id)}>
+        Entries that used it stay, without this category.
+      </ConfirmDelete>
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(undefined)}>
         <DialogContent {...preventAccidentalDialogClose}>
@@ -268,6 +253,7 @@ function PaymentMethodsCard() {
   const deleteMethod = useDeletePaymentMethod();
   const [name, setName] = useState('');
   const [category, setCategory] = useState<PaymentMethodCategory>('upi');
+  const [deleting, setDeleting] = useState<PaymentMethod | undefined>(undefined);
   const [editing, setEditing] = useState<PaymentMethod | undefined>(undefined);
   const [editName, setEditName] = useState('');
   const [editCategory, setEditCategory] = useState<PaymentMethodCategory>('upi');
@@ -294,42 +280,37 @@ function PaymentMethodsCard() {
     }
   };
 
-  const remove = async (pm: PaymentMethod) => {
-    try {
-      await deleteMethod.mutateAsync(pm.id);
-      toast.success('Payment method deleted');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Something went wrong');
-    }
-  };
-
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Payment methods</CardTitle>
-        <CardDescription>Cash, UPI apps, cards - shown when logging a transaction. Add ones we didn't seed by default.</CardDescription>
+        <CardTitle>Payment methods</CardTitle>
+        <CardDescription>How you paid. Shown when you write an entry.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex gap-2">
           <Select value={category} onValueChange={(v) => setCategory(v as PaymentMethodCategory)}>
-            <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-32 shrink-0"><SelectValue /></SelectTrigger>
             <SelectContent>{PAYMENT_METHOD_CATEGORIES.map((c) => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
           </Select>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Jupiter, Slice" onKeyDown={(e) => e.key === 'Enter' && add()} />
-          <Button onClick={add}><Plus className="h-4 w-4" /></Button>
+          <IconButton icon={Plus} tone="solid" className="self-center" label="Add it to the list" onClick={add} />
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {methods.map((pm) => (
             <EditableChip
               key={pm.id}
               label={pm.name}
               canEdit={!pm.is_system}
               onEdit={() => { setEditing(pm); setEditName(pm.name); setEditCategory(pm.category); }}
-              onDelete={() => remove(pm)}
+              onDelete={() => setDeleting(pm)}
             />
           ))}
         </div>
       </CardContent>
+
+      <ConfirmDelete open={!!deleting} onClose={() => setDeleting(undefined)} title={`Delete "${deleting?.name}"?`} onConfirm={() => deleteMethod.mutateAsync(deleting!.id)}>
+        Entries that used it stay, without this payment method.
+      </ConfirmDelete>
 
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(undefined)}>
         <DialogContent {...preventAccidentalDialogClose}>
@@ -400,10 +381,10 @@ function DataExportCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Your data</CardTitle>
-        <CardDescription>Export every transaction any time - it's yours.</CardDescription>
+        <CardTitle>Your data</CardTitle>
+        <CardDescription>Take every entry with you, any time.</CardDescription>
       </CardHeader>
-      <CardContent className="flex gap-2">
+      <CardContent className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => exportData('csv')} disabled={!!exporting}>
           <Download className="mr-2 h-4 w-4" />Export as CSV
         </Button>

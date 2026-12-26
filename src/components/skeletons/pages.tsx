@@ -1,6 +1,6 @@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent } from '@/components/ui/card';
-import { StatTileGridSkeleton, CardGridSkeleton, ProgressCardGridSkeleton, ListSkeleton, PanelSkeleton, ChartPanelSkeleton } from './primitives';
+import { StatTileGridSkeleton, ProgressCardGridSkeleton, ListSkeleton, PanelSkeleton, ChartPanelSkeleton, CardGridSkeleton } from './primitives';
 
 // One skeleton per page, each roughly mirroring that page's real layout so
 // the loading state doesn't feel like a different, jarring screen - the
@@ -9,22 +9,19 @@ import { StatTileGridSkeleton, CardGridSkeleton, ProgressCardGridSkeleton, ListS
 
 export function DashboardSkeleton() {
   return (
-    <div className="space-y-6">
-      <div className="space-y-2">
-        <Skeleton className="h-7 w-56" />
-        <Skeleton className="h-4 w-72" />
+    <div aria-busy="true">
+      <div className="mo-cover">
+        <div className="mo-wrap space-y-4 py-8">
+          <Skeleton className="h-6 w-28" />
+          <Skeleton className="h-20 w-72 max-w-full" />
+          <Skeleton className="h-6 w-96 max-w-full" />
+          <Skeleton className="h-11 w-44" />
+        </div>
       </div>
-      <StatTileGridSkeleton count={4} />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <ChartPanelSkeleton className="lg:col-span-2" />
-        <PanelSkeleton lines={4} />
+      <div className="mo-wrap mo-page mo-stack">
+        <Skeleton className="h-10 w-64 max-w-full" />
+        <div className="mo-cheques"><Skeleton className="h-52" /><Skeleton className="h-52" /></div>
       </div>
-      <Card>
-        <CardContent className="space-y-1 p-4 sm:p-6">
-          <Skeleton className="mb-2 h-4 w-32" />
-          <ListSkeleton count={4} withBadge={false} />
-        </CardContent>
-      </Card>
     </div>
   );
 }
@@ -107,7 +104,7 @@ export function ReportsSkeleton() {
 
 export function SettingsSkeleton() {
   return (
-    <div className="max-w-2xl space-y-6">
+    <div className="space-y-6">
       <PanelSkeleton lines={2} />
       <PanelSkeleton lines={2} />
       <PanelSkeleton lines={3} />
@@ -118,24 +115,5 @@ export function SettingsSkeleton() {
 }
 
 export function AuthSkeleton() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="flex flex-col items-center gap-2">
-          <Skeleton className="h-12 w-12 rounded-2xl" />
-          <Skeleton className="h-6 w-28" />
-          <Skeleton className="h-4 w-40" />
-        </div>
-        <Card>
-          <CardContent className="space-y-4 p-6">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-10 w-full rounded-md" />
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-10 w-full rounded-md" />
-            <Skeleton className="h-10 w-full rounded-md" />
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
+  return <div className="mo-auth" aria-busy="true"><div className="mo-wrap"><Skeleton className="h-80 w-full" /></div></div>;
 }

@@ -11,12 +11,14 @@
  * @module auth
  */
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { auth, type User } from '@/lib/api';
+import { auth, SignedOutError, type User } from '@/lib/api';
 import { session } from '@/lib/session';
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
+  /** The server could not be reached, so whether they are signed in is unknown. */
+  unreachable: boolean;
   signIn: (identifier: string, password: string) => Promise<void>;
   signUp: (email: string, username: string, password: string, displayName: string) => Promise<void>;
   signOut: () => void;
@@ -29,14 +31,17 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
 
   // MoneyOS's own profile carries the default currency, which identity does not,
   // so the signed-in person is read from the MoneyOS function once authenticated.
   const refreshUser = async () => {
     try {
       setUser(await auth.me());
-    } catch {
+      setUnreachable(false);
+    } catch (err) {
       setUser(null);
+      setUnreachable(!(err instanceof SignedOutError));
     }
   };
 
@@ -44,7 +49,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Restore a session from the shared cookie, if there is one. This is the SSO
     // path: arriving from another app, already signed in, lands here signed in.
     session.init()
-      .then((state) => (state.status === 'authenticated' ? refreshUser() : setUser(null)))
+      .then((state) => {
+        if (state.status === 'authenticated') return refreshUser();
+        setUser(null);
+        setUnreachable(state.status === 'anonymous' && state.reason === 'network_error');
+      })
       .finally(() => setLoading(false));
 
     // Keep the app's view in step if the session ends elsewhere (a sign-out in
@@ -68,10 +77,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = () => {
     void session.logout();
     setUser(null);
+    setUnreachable(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, unreachable, signIn, signUp, signOut, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
