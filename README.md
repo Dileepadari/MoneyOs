@@ -122,6 +122,9 @@ Every image is a real 1440x900 viewport render of the app, filled with made-up m
   </tr>
 </table>
 
+<img src="./docs/screenshots/dark/11-to-check.png" alt="Payments read from bank messages, with the account and category filled in and an Add button on each" loading="lazy">
+<p align="center"><b>To check</b><br><sub>Payments read from your bank's messages. Nothing counts until you press Add.</sub></p>
+
 <details>
 <summary><b>Settings</b></summary>
 <br>
