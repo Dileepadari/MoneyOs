@@ -422,7 +422,21 @@ export function useCapturedActions() {
 }
 
 export function useCaptureSources() {
-  return useQuery({ queryKey: ['capture-sources'], queryFn: captured.sources });
+  return useQuery({ queryKey: ['capture-sources'], queryFn: captured.sources, select: (d) => d.sources });
+}
+
+/** Accounts whose messages are thrown away. */
+export function useIgnoredAccounts() {
+  return useQuery({ queryKey: ['capture-sources'], queryFn: captured.sources, select: (d) => d.ignored ?? [] });
+}
+
+export function useIgnoredAccountActions() {
+  const qc = useQueryClient();
+  const again = () => Promise.all([qc.invalidateQueries({ queryKey: ['capture-sources'] }), qc.invalidateQueries({ queryKey: ['captured'] })]);
+  return {
+    add: useMutation({ mutationFn: ({ number, name }: { number: string; name: string }) => captured.ignoreAccount(number, name), onSuccess: again }),
+    remove: useMutation({ mutationFn: captured.hearAccount, onSuccess: again }),
+  };
 }
 
 export function useAddCaptureSource() {

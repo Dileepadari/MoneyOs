@@ -135,6 +135,9 @@ flowchart LR
 The gateway only keeps drafts (`services/gateway/apps/moneyos/capture.ts`). The entry is made by the browser through the usual route, so balances still change in one place. The page takes the draft first (`claim`), makes the entry, then ties the two together (`added`). A second tap gets a 409. A draft left half way can be taken again after two minutes.
 
 - `read-message.ts` is plain rules, no AI, so no message leaves the server. One-time passwords are dropped before anything else is read. To teach it a new bank, add the exact words to `read-message_test.ts` first.
+- `shops.ts` guesses the category. What was confirmed for the shop comes first, then a category this person used for it at least twice, then the list of known shops, then a single earlier entry. A guess never makes a payment ready to add on its own.
+- A payment confirmed as a transfer is remembered in `capture_accounts` under `to:` or `from:` and the name, so the next one is a transfer too. Confirming one as spending forgets it.
+- `capture_ignored` holds the last digits of accounts to ignore. The check runs before anything of the message is stored.
 - `match.ts` finds the same payment told twice (same reference, or same sum and shop within ten minutes) and the two halves of a move between own accounts.
 - Messages for one person are handled one at a time in memory. That relies on the gateway being a single process.
 - `/capture/in` takes a `mo_cap_` key that can do nothing else. Only its SHA-256 is stored. It always gives the same answer, takes 8 KB at most and 1000 messages a day. JSON is `{from, text, at}`; plain text is the sender on the first line and the message after it.
@@ -143,7 +146,7 @@ The gateway only keeps drafts (`services/gateway/apps/moneyos/capture.ts`). The 
 
 ## Data model
 
-Thirteen tables in the `moneyos` schema, plus nine enums. Four more hold payments read from messages, see [Payments read from messages](#payments-read-from-messages).
+Thirteen tables in the `moneyos` schema, plus nine enums. Five more hold payments read from messages, see [Payments read from messages](#payments-read-from-messages).
 
 ```mermaid
 erDiagram

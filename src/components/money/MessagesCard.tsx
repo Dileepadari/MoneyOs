@@ -4,16 +4,17 @@
  *
  * @module slips
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Copy, Mail, Smartphone, Trash2 } from 'lucide-react';
+import { Copy, EyeOff, Mail, Smartphone, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { ConfirmDelete } from '@/components/ConfirmDelete';
 import { IconButton } from '@/components/money/parts';
-import { useAddCaptureSource, useCaptureSources, useRemoveCaptureSource } from '@/hooks/useMoneyData';
+import { useAddCaptureSource, useCaptureSources, useIgnoredAccountActions, useIgnoredAccounts, useRemoveCaptureSource } from '@/hooks/useMoneyData';
 import { formatDateTime } from '@/lib/format';
 import { mailScript } from '@/lib/mailScript';
 import { preventAccidentalDialogClose } from '@/lib/utils';
@@ -61,6 +62,7 @@ export function MessagesCard() {
           <Button variant="outline" disabled={addSource.isPending} onClick={() => add('phone')}><Smartphone aria-hidden="true" className="h-4 w-4" />Add a phone</Button>
           <Button variant="outline" disabled={addSource.isPending} onClick={() => add('email')}><Mail aria-hidden="true" className="h-4 w-4" />Add a mailbox</Button>
         </div>
+        <Ignored />
       </CardContent>
 
       <Dialog open={!!made} onOpenChange={(o) => !o && setMade(undefined)}>
@@ -75,6 +77,45 @@ export function MessagesCard() {
         It can no longer send anything in. Payments it already sent stay.
       </ConfirmDelete>
     </Card>
+  );
+}
+
+/** Accounts that write to the same mailbox but belong to somebody else. */
+function Ignored() {
+  const { data: ignored = [] } = useIgnoredAccounts();
+  const { add, remove } = useIgnoredAccountActions();
+  const [number, setNumber] = useState('');
+  const [name, setName] = useState('');
+  const failed = (err: unknown) => toast.error(err instanceof Error ? err.message : 'Something went wrong');
+
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    add.mutate({ number, name }, {
+      onSuccess: ({ cleared }) => {
+        setNumber(''); setName('');
+        toast.success(cleared ? `Ignored from now on. ${cleared} waiting ${cleared === 1 ? 'payment' : 'payments'} left out.` : 'Ignored from now on');
+      },
+      onError: failed,
+    });
+  };
+
+  return (
+    <section aria-labelledby="ignored-title" className="space-y-2 pt-3">
+      <h3 id="ignored-title" className="font-semibold">Accounts to ignore</h3>
+      <p className="text-sm">For an account that is not yours but writes to the same mailbox or phone. Its messages are thrown away and never kept.</p>
+      {ignored.map((a) => (
+        <div key={a.tail} className="mo-entry">
+          <p className="mo-entry-what min-w-0">{a.name ? `${a.name}, ending ${a.tail}` : `Ending ${a.tail}`}</p>
+          <span />
+          <div className="mo-entry-acts"><IconButton icon={Trash2} tone="danger" label={`Stop ignoring the account ending ${a.tail}`} disabled={remove.isPending} onClick={() => remove.mutate(a.tail, { onError: failed })} /></div>
+        </div>
+      ))}
+      <form onSubmit={save} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+        <Input aria-label="Last four digits of the account" placeholder="Last 4 digits" inputMode="numeric" maxLength={20} required value={number} onChange={(e) => setNumber(e.target.value)} />
+        <Input aria-label="Whose it is" placeholder="Whose, like Dad" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button type="submit" variant="outline" disabled={add.isPending} className="col-span-2 sm:col-span-1"><EyeOff aria-hidden="true" className="h-4 w-4" />Ignore</Button>
+      </form>
+    </section>
   );
 }
 

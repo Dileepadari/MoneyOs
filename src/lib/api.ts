@@ -517,6 +517,8 @@ export interface CapturedPayment {
 }
 export interface UnreadMessage { id: string; body: string | null; happened_at: string; seen_in: string[] }
 export interface CaptureSource { id: string; name: string; kind: 'phone' | 'email'; last_seen_at: string | null }
+/** An account whose messages are thrown away. `tail` is its last digits. */
+export interface IgnoredAccount { tail: string; name: string }
 
 const gatewayJson = async (path: string, method = 'GET', body?: unknown) =>
   (await gatewayCall(path, { method, ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })).json();
@@ -543,7 +545,9 @@ export const captured = {
     // The entry exists now. Losing this call would only leave the payment waiting, so it gets a second try.
     await captured.sameAs(p.id, id).catch(() => captured.sameAs(p.id, id));
   },
-  sources: async (): Promise<CaptureSource[]> => (await gatewayJson('/capture/sources')).sources,
+  sources: (): Promise<{ sources: CaptureSource[]; ignored?: IgnoredAccount[] }> => gatewayJson('/capture/sources'),
+  ignoreAccount: (number: string, name: string): Promise<{ ignored: IgnoredAccount; cleared: number }> => gatewayJson('/capture/ignored', 'POST', { number, name }),
+  hearAccount: (tail: string): Promise<void> => gatewayJson(`/capture/ignored/${tail}`, 'DELETE'),
   addSource: (name: string, kind: CaptureSource['kind']): Promise<{ source: CaptureSource; token: string }> => gatewayJson('/capture/sources', 'POST', { name, kind }),
   removeSource: (id: string): Promise<void> => gatewayJson(`/capture/sources/${id}`, 'DELETE'),
 };

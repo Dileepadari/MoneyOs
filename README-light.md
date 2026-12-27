@@ -203,11 +203,13 @@ The dialog will not close on a stray backdrop click or Escape press. Forms worth
 
 In **Settings**, under **Bank messages**, add a phone or a mailbox. Each gets its own key, shown once, with the steps to set it up. From then on, what the bank says shows up under **To check**, with a count at the top of every page.
 
-Nothing changes a balance until you press **Add**. The first time, you may have to pick the account or the category. After that MoneyOS remembers both, and **Add the ones you know** takes them all in one tap.
+Nothing changes a balance until you press **Add**. The first time, you may have to pick the account or the category. After that MoneyOS remembers both, and **Add the ones you know** takes them all in one tap. Shops most people know come with a category already: AbhiBus and travels under Travel, Swiggy and restaurants under Food & Dining, Instamart and Blinkit under Groceries. If you usually put a shop or a person somewhere else, your way wins.
 
 - The same payment told by SMS, an app and an email is one payment.
 - Money moved between your own banks, a card bill and a wallet top-up are transfers, not spending. If two payments only looked like one move, the split button takes them apart.
 - If you already typed an entry for the same sum that day, it says so and offers to keep them as one.
+- When you send money to yourself, set the kind to **Moved** once and pick the account. After that, money to that name is always a transfer.
+- If somebody else's account writes to the same mailbox, add its last four digits under **Accounts to ignore**. Its messages are thrown away, and what already waits from it goes too.
 - One-time passwords, failed payments, bills and offers are dropped and never stored.
 
 The phone needs an Android automation app that can send a notification to a web address, such as MacroDroid. The mailbox runs a small script inside your own Google account, and it also fills in the last three months.
